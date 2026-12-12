@@ -1,160 +1,751 @@
 import streamlit as st
 import pandas as pd
+import numpy as np
 import plotly.graph_objects as go
-from preprocessing import SENSOR_COLS, TARGET_COLS, prepare_datasets
-from models import train_and_evaluate, predict_recommendation
+import matplotlib.pyplot as plt
+from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
+import requests
+from preprocessing import (
+    SENSOR_COLS,
+    TARGET_COLS,
+    fit_iqr_bounds,
+    apply_iqr_filter,
+    add_ema_features,
+    prepare_datasets,
+)
+from models import train_and_evaluate, predict_sequential_pipeline
+from llm_advisor import generate_farmer_advice
 
-# إعدادات الصفحة الرئيسية
+# Page Configuration
 st.set_page_config(
-    page_title="نسغ | نظام الري والتسميد الذكي",
+    page_title="Nasgh Graduation Project",
     page_icon="🌱",
-    layout="wide"
+    layout="wide",
 )
 
-# تنسيق اتجاه النص ودعم الواجهة العربية
-st.markdown("""
-    <style>
-    .main { direction: rtl; text-align: right; }
-    div[data-testid="stMetricValue"] { direction: ltr; text-align: right; }
-    </style>
-""", unsafe_allow_html=True)
-
-st.title("🌱 مشروع نسغ (Nasgh) — لوحة تحكم الري والتسميد الذكي")
-st.caption("خط معالجة البيانات وتعلم الآلة للبيئة الزراعية العُمانية: IQR ➔ EMA ➔ Linear Regression & Decision Tree")
+st.title("🌱 Nasgh Graduation Project")
+st.caption(
+    "Interactive Step-by-Step AI Pipeline: 30-Reading Sensor Batch ➔ IQR ➔ EMA ➔ Linear Regression ➔ Decision Tree ➔ LLM"
+)
 
 
-# تحميل البيانات وتدريب النماذج مع التخزين المؤقت لتسريع التصفح
 @st.cache_resource
 def load_pipeline(ema_span: int):
+    train_raw = pd.read_csv("training_data.csv")
+    iqr_bounds = fit_iqr_bounds(train_raw, SENSOR_COLS)
     train_df, test_df, feature_cols, target_cols, stats = prepare_datasets(
-        train_path='training_data.csv',
-        test_path='test_data.csv',
-        span=ema_span
+        train_path="training_data.csv",
+        test_path="test_data.csv",
+        span=ema_span,
     )
-    results = train_and_evaluate(train_df, test_df, feature_cols, target_cols)
-    return train_df, test_df, feature_cols, target_cols, stats, results
+    artifacts = train_and_evaluate(train_df, test_df, feature_cols, target_cols)
+    return train_df, test_df, feature_cols, target_cols, stats, artifacts, iqr_bounds
 
 
-# الشريط الجانبي للتحكم بإعدادات الخوارزميات
+def generate_30_sensor_readings(seed: int = 10) -> pd.DataFrame:
+    """
+    Generate realistic 30-reading sensor bursts across 6 distinct Omani soil scenarios
+    so each demo click traverses a different Decision Tree branch, with 2 injected
+    sensor glitches to demonstrate IQR filtering.
+    """
+    rng = np.random.default_rng(seed)
+    n = 30
+    scenarios = [
+        # 0: High pH + K deficiency -> Class 4 (Potassium Sulfate SOP)
+        {"N": 65.0, "P": 25.0, "K": 142.0, "pH": 7.70, "T": 33.5, "M": 24.0, "S": 1.75},
+        # 1: High Salinity -> Class 1 (Leaching Irrigation First)
+        {"N": 55.0, "P": 22.0, "K": 175.0, "pH": 7.40, "T": 34.0, "M": 21.0, "S": 2.75},
+        # 2: Extreme Heat + Dry Soil -> Class 2 (Split Night/Dawn Drip + Seaweed)
+        {"N": 58.0, "P": 24.0, "K": 180.0, "pH": 7.30, "T": 40.5, "M": 18.0, "S": 1.65},
+        # 3: High pH + Dual N & K deficiency -> Class 3 (Dual Acidifying N-K Blend)
+        {"N": 42.0, "P": 25.0, "K": 140.0, "pH": 7.75, "T": 32.0, "M": 25.0, "S": 1.60},
+        # 4: High pH + Phosphorus deficiency -> Class 6 (Use MAP + Chelated Fe/Zn)
+        {"N": 68.0, "P": 14.0, "K": 195.0, "pH": 7.65, "T": 31.0, "M": 27.0, "S": 1.50},
+        # 5: Balanced Soil -> Class 10 (Standard Balanced NPK Fertigation)
+        {"N": 60.0, "P": 23.0, "K": 185.0, "pH": 7.15, "T": 29.5, "M": 30.0, "S": 1.40},
+    ]
+    base = scenarios[seed % len(scenarios)]
+
+    df = pd.DataFrame(
+        {
+            "Reading #": range(1, n + 1),
+            "N": np.round(base["N"] + rng.normal(0, 0.8, n), 1),
+            "P": np.round(base["P"] + rng.normal(0, 0.4, n), 1),
+            "K": np.round(base["K"] + rng.normal(0, 1.5, n), 1),
+            "pH": np.round(base["pH"] + rng.normal(0, 0.04, n), 2),
+            "T": np.round(base["T"] + rng.normal(0, 0.6, n), 1),
+            "M": np.round(base["M"] + rng.normal(0, 0.5, n), 1),
+            "S": np.round(base["S"] + rng.normal(0, 0.04, n), 2),
+        }
+    )
+    # Inject 2 sensor glitches for IQR demonstration
+    df.loc[8, "T"] = 93.4  # Faulty temperature spike
+    df.loc[21, "M"] = 98.2  # Faulty moisture spike
+    return df
+
+
+def fetch_sensor_batch(endpoint_url: str) -> pd.DataFrame:
+    """
+    Fetch either a batch of ~30 readings (JSON list or Firebase dict of records)
+    or a single reading dict from Firebase / ESP32.
+    """
+    response = requests.get(endpoint_url, timeout=6)
+    response.raise_for_status()
+    data = response.json()
+
+    if isinstance(data, list):
+        records = [item for item in data if isinstance(item, dict)]
+    elif isinstance(data, dict):
+        if all(k in data for k in SENSOR_COLS):
+            records = [data]
+        else:
+            records = [v for v in data.values() if isinstance(v, dict)]
+    else:
+        raise ValueError("Unsupported JSON structure from sensor endpoint.")
+
+    if not records:
+        raise ValueError("No valid sensor records found in endpoint response.")
+
+    df = pd.DataFrame(records)[SENSOR_COLS].astype(float).tail(30).reset_index(drop=True)
+    df.insert(0, "Reading #", range(1, len(df) + 1))
+    return df
+
+
+def inspect_iqr_anomalies(raw_df: pd.DataFrame, bounds: dict):
+    """
+    Inspect every row against IQR bounds, build an explanation column,
+    and return a Pandas Styler highlighting anomalous cells & rows in red.
+    """
+    annotated = raw_df.copy()
+    reasons = []
+    cell_flags = pd.DataFrame(False, index=annotated.index, columns=annotated.columns)
+
+    for idx, row in annotated.iterrows():
+        row_reasons = []
+        for col, (low, high) in bounds.items():
+            if col in annotated.columns:
+                val = float(row[col])
+                if val < low or val > high:
+                    cell_flags.loc[idx, col] = True
+                    row_reasons.append(f"{col}={val:.2f} (Valid: {low:.2f}–{high:.2f})")
+        if row_reasons:
+            reasons.append("❌ DROPPED: " + ", ".join(row_reasons))
+        else:
+            reasons.append("✅ Valid")
+
+    annotated["IQR Status & Reason"] = reasons
+
+    def highlight_outliers(df_view):
+        styles = pd.DataFrame("", index=df_view.index, columns=df_view.columns)
+        for idx in df_view.index:
+            is_bad_row = cell_flags.loc[idx].any()
+            if is_bad_row:
+                styles.loc[idx, :] = "background-color: #fee2e2; color: #991b1b;"
+                for col in SENSOR_COLS:
+                    if cell_flags.loc[idx, col]:
+                        styles.loc[idx, col] = (
+                            "background-color: #ef4444; color: #ffffff; font-weight: bold;"
+                        )
+        return styles
+
+    styled_df = annotated.style.apply(highlight_outliers, axis=None).format(
+        {col: "{:.2f}" for col in SENSOR_COLS}
+    )
+    return annotated, styled_df
+
+
+def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pipeline_pred):
+    """
+    Render a clean, uncluttered Decision Tree showing ONLY meaningful splits along
+    the active decision path and the immediate unchosen sibling node at each split
+    (auto-pruning any split where both branches lead to the exact same class).
+    Active edges and nodes are highlighted in green; unchosen siblings are black.
+    """
+    sample_df = pd.DataFrame(
+        [
+            {
+                "pH": float(sensor_dict["pH"]),
+                "S": float(sensor_dict["S"]),
+                "T": float(sensor_dict["T"]),
+                "M": float(sensor_dict["M"]),
+                "pred_irrigation_L": float(pipeline_pred["irrigation_liters"]),
+                "pred_N_g": float(pipeline_pred["fertilizer_N_g"]),
+                "pred_P_g": float(pipeline_pred["fertilizer_P_g"]),
+                "pred_K_g": float(pipeline_pred["fertilizer_K_g"]),
+            }
+        ]
+    )[dt_feature_cols]
+
+    tree_ = dt_classifier.tree_
+    node_indicator = dt_classifier.decision_path(sample_df)
+    active_path = list(node_indicator.indices[node_indicator.indptr[0] : node_indicator.indptr[1]])
+
+    # Helper to check all leaf classes reachable under a subtree
+    def subtree_classes(nid):
+        l_c, r_c = tree_.children_left[nid], tree_.children_right[nid]
+        if l_c == r_c:
+            return {int(np.argmax(tree_.value[nid][0]))}
+        return subtree_classes(l_c) | subtree_classes(r_c)
+
+    # Keep ONLY active nodes where True and False lead to different decisions,
+    # plus the immediate sibling node at each meaningful split.
+    effective_active_path = []
+    visible_nodes = set()
+
+    for nid in active_path:
+        effective_active_path.append(nid)
+        visible_nodes.add(nid)
+        l_child, r_child = tree_.children_left[nid], tree_.children_right[nid]
+        if l_child != r_child:
+            if len(subtree_classes(nid)) == 1:
+                break
+            visible_nodes.add(l_child)
+            visible_nodes.add(r_child)
+
+    active_set = set(effective_active_path)
+
+    # Build step-by-step text explanation matching the pruned visual tree
+    path_steps = []
+    for node_id in effective_active_path:
+        l_c, r_c = tree_.children_left[node_id], tree_.children_right[node_id]
+        if l_c != r_c and (l_c in visible_nodes and r_c in visible_nodes):
+            feat_name = dt_feature_cols[tree_.feature[node_id]]
+            threshold = tree_.threshold[node_id]
+            val = float(sample_df.iloc[0][feat_name])
+            if val <= threshold:
+                sign, branch = "<=", "True (Left)"
+            else:
+                sign, branch = ">", "False (Right)"
+            path_steps.append(
+                f"Node {node_id}: `{feat_name}` ({val:.2f}) <= {threshold:.2f}  ➔  **{branch}** ({val:.2f} {sign} {threshold:.2f})"
+            )
+        else:
+            path_steps.append(f"Leaf Node {node_id}: **Final Decision Reached**")
+
+    # Compute clean non-overlapping coordinates for visible_nodes only
+    positions = {}
+    leaf_slot = [0]
+
+    def assign_positions(nid, depth):
+        l_child, r_child = tree_.children_left[nid], tree_.children_right[nid]
+        has_visible_children = (l_child in visible_nodes) and (r_child in visible_nodes)
+        if not has_visible_children:
+            positions[nid] = (leaf_slot[0] * 4.2, -depth * 2.5)
+            leaf_slot[0] += 1
+        else:
+            assign_positions(l_child, depth + 1)
+            assign_positions(r_child, depth + 1)
+            positions[nid] = ((positions[l_child][0] + positions[r_child][0]) / 2.0, -depth * 2.5)
+
+    assign_positions(0, 0)
+
+    short_classes = [c.split("(")[0].strip()[:32] for c in dt_classifier.classes_]
+    max_depth_reached = max(0, len(effective_active_path) - 1)
+    fig_width = max(12, leaf_slot[0] * 3.4)
+    fig_height = max(5.5, (max_depth_reached + 1) * 1.9)
+
+    fig, ax = plt.subplots(figsize=(fig_width, fig_height), dpi=140)
+    box_w, box_h = 3.5, 1.35
+
+    # 1. Draw edges first (Green = Active Path, Black = Unchosen Sibling)
+    for nid in visible_nodes:
+        l_child, r_child = tree_.children_left[nid], tree_.children_right[nid]
+        if l_child in visible_nodes and r_child in visible_nodes:
+            px, py = positions[nid]
+            for child_id, branch_label in [(l_child, "True"), (r_child, "False")]:
+                cx, cy = positions[child_id]
+                is_active_edge = (nid in active_set) and (child_id in active_set)
+                edge_color = "#16a34a" if is_active_edge else "#000000"
+                edge_width = 3.2 if is_active_edge else 1.3
+
+                arrow = FancyArrowPatch(
+                    (px, py - box_h / 2),
+                    (cx, cy + box_h / 2),
+                    arrowstyle="-|>,head_length=7,head_width=4",
+                    color=edge_color,
+                    linewidth=edge_width,
+                    zorder=5 if is_active_edge else 2,
+                )
+                ax.add_patch(arrow)
+
+                mid_x = px * 0.65 + cx * 0.35
+                mid_y = (py - box_h / 2) * 0.65 + (cy + box_h / 2) * 0.35
+                ax.text(
+                    mid_x,
+                    mid_y,
+                    branch_label,
+                    fontsize=8.5,
+                    fontweight="bold" if is_active_edge else "normal",
+                    color="#15803d" if is_active_edge else "#000000",
+                    ha="center",
+                    va="center",
+                    bbox=dict(
+                        boxstyle="round,pad=0.15",
+                        facecolor="white",
+                        edgecolor="none",
+                        alpha=0.85,
+                    ),
+                    zorder=6,
+                )
+
+    # 2. Draw node boxes
+    for nid, (x, y) in positions.items():
+        l_child, r_child = tree_.children_left[nid], tree_.children_right[nid]
+        has_visible_children = (l_child in visible_nodes) and (r_child in visible_nodes)
+        is_active = nid in active_set
+        is_final_decision = is_active and (not has_visible_children)
+        is_pruned_sibling = (not is_active) and (l_child != r_child)
+
+        class_idx = int(np.argmax(tree_.value[nid][0]))
+        class_name = short_classes[class_idx]
+        n_samples = int(tree_.n_node_samples[nid])
+
+        if not has_visible_children and is_active:
+            label_text = f"Leaf Decision\nsamples = {n_samples}\nclass = {class_name}"
+        elif l_child == r_child:
+            label_text = f"Leaf Decision\nsamples = {n_samples}\nclass = {class_name}"
+        else:
+            feat_name = dt_feature_cols[tree_.feature[nid]]
+            thresh = tree_.threshold[nid]
+            suffix = "\n(Subtree collapsed)" if is_pruned_sibling else ""
+            label_text = (
+                f"{feat_name} <= {thresh:.2f}\nsamples = {n_samples}\nclass = {class_name}{suffix}"
+            )
+
+        if is_final_decision:
+            fc, ec, lw, tc = "#bbf7d0", "#16a34a", 3.0, "#0f172a"
+        elif is_active:
+            fc, ec, lw, tc = "#dcfce7", "#16a34a", 2.4, "#0f172a"
+        else:
+            fc, ec, lw, tc = "#f8fafc", "#000000", 1.2, "#334155"
+
+        box = FancyBboxPatch(
+            (x - box_w / 2, y - box_h / 2),
+            box_w,
+            box_h,
+            boxstyle="round,pad=0.08,rounding_size=0.15",
+            facecolor=fc,
+            edgecolor=ec,
+            linewidth=lw,
+            zorder=4 if is_active else 3,
+        )
+        ax.add_patch(box)
+        ax.text(
+            x,
+            y,
+            label_text,
+            ha="center",
+            va="center",
+            fontsize=8.5,
+            fontweight="bold" if is_active else "normal",
+            color=tc,
+            zorder=7,
+        )
+
+    xs = [p[0] for p in positions.values()]
+    ys = [p[1] for p in positions.values()]
+    ax.set_xlim(min(xs) - box_w * 0.7, max(xs) + box_w * 0.7)
+    ax.set_ylim(min(ys) - box_h * 0.8, max(ys) + box_h * 0.8)
+    ax.axis("off")
+    ax.set_title(
+        "Pruned Decision Path View (Green = Active Path | Black = Unchosen Immediate Sibling Branch)",
+        fontsize=12,
+        fontweight="bold",
+        pad=10,
+    )
+    plt.tight_layout()
+    return fig, path_steps
+
+
+def reset_step_states():
+    for k in ["step1_done", "step2_done", "step3_done", "step4_done", "step5_done"]:
+        st.session_state[k] = False
+
+
+# ==========================================
+# Sidebar Navigation & Settings
+# ==========================================
 with st.sidebar:
-    st.header("⚙️ إعدادات الخوارزميات")
-    ema_span = st.slider("نافذة تنعيم EMA (Span)", min_value=2, max_value=15, value=5)
-    selected_model_name = st.selectbox(
-        "النموذج المعتمد للتوصيات الفورية",
-        options=["Linear Regression", "Decision Tree"],
-        index=0
+    st.header("Navigation")
+    page = st.radio(
+        "Go to:",
+        options=["🎛️ Interactive Pipeline Walkthrough", "🧪 Full Dataset Benchmarks"],
+        index=0,
     )
+
     st.divider()
-    st.info("المدخلات: N, P, K, pH, T, M, S\n\nالمخرجات: كمية الري (لتر) وكميات أسمدة NPK (جرام).")
+    st.header("Pipeline & LLM Settings")
+    ema_span = st.slider("EMA Smoothing Window (Span)", min_value=2, max_value=15, value=5)
+    gemini_api_key = st.text_input(
+        "Gemini API Key (LLM Stage)", type="password", placeholder="AIzaSy..."
+    )
+    advice_lang = st.selectbox("LLM Output Language", options=["English", "Arabic"], index=0)
 
-train_df, test_df, feature_cols, target_cols, stats, results = load_pipeline(ema_span)
+    if st.button("🔄 Reset All Demo Steps", use_container_width=True):
+        reset_step_states()
+        st.rerun()
 
-# ==========================================
-# القسم الأول: ملخص تنظيف البيانات (IQR)
-# ==========================================
-st.subheader("1. نتائج تنظيف البيانات وتنعيمها (IQR & EMA)")
-col1, col2, col3, col4 = st.columns(4)
-
-train_removed = stats['train_before'] - stats['train_after']
-test_removed = stats['test_before'] - stats['test_after']
-
-col1.metric("بيانات التدريب (بعد IQR)", f"{stats['train_after']} صف", f"-{train_removed} شاذة", delta_color="inverse")
-col2.metric("بيانات الاختبار (بعد IQR)", f"{stats['test_after']} صف", f"-{test_removed} شاذة", delta_color="inverse")
-col3.metric("دقة الانحدار الخطي (R²)", f"{results['Linear Regression']['overall_R2'] * 100:.2f}%")
-col4.metric("دقة شجرة القرار (R²)", f"{results['Decision Tree']['overall_R2'] * 100:.2f}%")
-
-# رسم بياني تفاعلي لتأثير خوارزمية EMA
-sensor_to_plot = st.selectbox(
-    "اختر المستشعر لعرض تأثير تنعيم EMA على بيانات الاختبار:",
-    options=SENSOR_COLS,
-    index=4  # افتراضياً درجة الحرارة T
+train_df, test_df, feature_cols, target_cols, stats, artifacts, iqr_bounds = load_pipeline(
+    ema_span
 )
 
-fig = go.Figure()
-fig.add_trace(go.Scatter(
-    x=test_df['timestamp'], y=test_df[sensor_to_plot],
-    mode='lines+markers', name=f'القراءة النظيفة ({sensor_to_plot})',
-    line=dict(color='#94a3b8', width=1.5), marker=dict(size=4)
-))
-fig.add_trace(go.Scatter(
-    x=test_df['timestamp'], y=test_df[f'{sensor_to_plot}_EMA'],
-    mode='lines', name=f'المتوسط المتحرك الأسي ({sensor_to_plot}_EMA)',
-    line=dict(color='#16a34a', width=3)
-))
-fig.update_layout(
-    title=f"مقارنة القراءات النظيفة مع تنعيم EMA للمستشعر ({sensor_to_plot})",
-    xaxis_title="التوقيت (2026)",
-    yaxis_title=sensor_to_plot,
-    height=360,
-    margin=dict(l=20, r=20, t=45, b=20)
-)
-st.plotly_chart(fig, use_container_width=True)
+for key in ["step1_done", "step2_done", "step3_done", "step4_done", "step5_done"]:
+    if key not in st.session_state:
+        st.session_state[key] = False
 
-st.divider()
+if "sensor_buffer" not in st.session_state:
+    st.session_state.sensor_buffer = generate_30_sensor_readings(seed=10)
+
+if "sim_counter" not in st.session_state:
+    st.session_state.sim_counter = 10
+
 
 # ==========================================
-# القسم الثاني: مقارنة أداء النماذج
+# PAGE 1: INTERACTIVE STEP-BY-STEP WALKTHROUGH
 # ==========================================
-st.subheader("2. مقارنة دقة النماذج على بيانات الاختبار المستقلة (test_data.csv)")
+if page == "🎛️ Interactive Pipeline Walkthrough":
 
-target_labels = {
-    'irrigation_liters': 'كمية مياه الري (لتر)',
-    'fertilizer_N_g': 'سماد النيتروجين N (جرام)',
-    'fertilizer_P_g': 'سماد الفوسفور P (جرام)',
-    'fertilizer_K_g': 'سماد البوتاسيوم K (جرام)'
-}
+    # ------------------------------------------
+    # STAGE 0: RAW SENSOR READINGS (~30 READINGS)
+    # ------------------------------------------
+    st.subheader(
+        f"📡 Stage 0: Raw Soil Sensor Batch ({len(st.session_state.sensor_buffer)} Readings)"
+    )
 
-comparison_rows = []
-for t_key, t_arabic in target_labels.items():
-    lr_m = results['Linear Regression']['per_target'][t_key]
-    dt_m = results['Decision Tree']['per_target'][t_key]
-    comparison_rows.append({
-        "المخرج المستهدف": t_arabic,
-        "Linear Regression (R²)": lr_m['R2'],
-        "Linear Regression (MAE)": lr_m['MAE'],
-        "Decision Tree (R²)": dt_m['R2'],
-        "Decision Tree (MAE)": dt_m['MAE']
-    })
+    col_src, col_act1, col_act2 = st.columns([2, 1, 1])
+    source_mode = col_src.selectbox(
+        "Sensor Source:",
+        options=["Simulated 30-Reading Sensor Stream", "Live Firebase / ESP32 Endpoint"],
+        label_visibility="collapsed",
+    )
 
-st.dataframe(pd.DataFrame(comparison_rows), use_container_width=True, hide_index=True)
+    if source_mode == "Live Firebase / ESP32 Endpoint":
+        c_url, c_fetch = st.columns([4, 1])
+        sensor_url = c_url.text_input(
+            "Endpoint URL:",
+            value="https://your-project-id-default-rtdb.firebaseio.com/sensor_batch.json",
+            label_visibility="collapsed",
+        )
+        if c_fetch.button("📥 Pull Batch (~30)", use_container_width=True):
+            try:
+                batch_df = fetch_sensor_batch(sensor_url)
+                st.session_state.sensor_buffer = batch_df
+                reset_step_states()
+                st.success(f"Fetched {len(batch_df)} readings from sensor endpoint!")
+            except Exception as e:
+                st.error(f"Sensor fetch error: {e}")
+    else:
+        if col_act1.button("🎲 Generate New 30 Readings", use_container_width=True):
+            st.session_state.sim_counter += 1
+            st.session_state.sensor_buffer = generate_30_sensor_readings(
+                seed=st.session_state.sim_counter
+            )
+            reset_step_states()
 
-st.divider()
+        if col_act2.button("⚠️ Inject Random Glitches", use_container_width=True):
+            buf = st.session_state.sensor_buffer.copy()
+            buf.loc[5, "T"] = 95.1
+            buf.loc[18, "S"] = 11.4
+            st.session_state.sensor_buffer = buf
+            reset_step_states()
+
+    st.caption("Showing raw 30-reading batch received from ESP32 (scrollable & editable):")
+    edited_buffer = st.data_editor(
+        st.session_state.sensor_buffer,
+        use_container_width=True,
+        hide_index=True,
+        height=230,
+        key="raw_editor",
+    )
+    st.session_state.sensor_buffer = edited_buffer
+
+    st.divider()
+
+    # ------------------------------------------
+    # STAGE 1: IQR OUTLIER FILTERING (RED HIGHLIGHT)
+    # ------------------------------------------
+    st.subheader("🧹 Stage 1: IQR (Interquartile Range) — Outlier Detection & Removal")
+    if st.button("▶️ Run Stage 1: Execute IQR Filter", type="primary"):
+        st.session_state.step1_done = True
+
+    if st.session_state.step1_done:
+        raw_df = st.session_state.sensor_buffer.copy()
+        clean_df = apply_iqr_filter(raw_df, iqr_bounds)
+        removed_count = len(raw_df) - len(clean_df)
+        st.session_state.clean_buffer = clean_df
+
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Raw Readings Received", f"{len(raw_df)}")
+        c2.metric(
+            "Outliers Highlighted & Dropped",
+            f"{removed_count}",
+            delta=f"-{removed_count} faulty" if removed_count > 0 else "Clean",
+            delta_color="inverse",
+        )
+        c3.metric("Valid Readings Passed to EMA", f"{len(clean_df)}")
+
+        _, styled_iqr_table = inspect_iqr_anomalies(raw_df, iqr_bounds)
+        st.markdown(
+            "**IQR Inspection Table (Anomalous Values Highlighted in Red with Removal Reason):**"
+        )
+        st.dataframe(styled_iqr_table, use_container_width=True, hide_index=True, height=300)
+
+        with st.expander(f"View Final Cleaned Dataset ({len(clean_df)} Valid Rows Passed to Stage 2)"):
+            st.dataframe(clean_df, use_container_width=True, hide_index=True)
+    else:
+        st.info(
+            "Click **Run Stage 1: Execute IQR Filter** above to highlight anomalous readings in red and remove them."
+        )
+
+    st.divider()
+
+    # ------------------------------------------
+    # STAGE 2: EMA SIGNAL SMOOTHING
+    # ------------------------------------------
+    st.subheader("📈 Stage 2: EMA (Exponential Moving Average) — Noise Smoothing")
+    if st.button(
+        "▶️ Run Stage 2: Execute EMA Smoothing",
+        type="primary",
+        disabled=not st.session_state.step1_done,
+    ):
+        st.session_state.step2_done = True
+
+    if st.session_state.step2_done:
+        clean_df = st.session_state.clean_buffer
+        ema_df = add_ema_features(clean_df, SENSOR_COLS, span=ema_span)
+        st.session_state.ema_buffer = ema_df
+
+        latest_row = ema_df.iloc[-1]
+        st.session_state.latest_ema_row = latest_row
+
+        col_tbl, col_plt = st.columns([1, 1.4])
+        with col_tbl:
+            ema_summary = pd.DataFrame(
+                {
+                    "Sensor": SENSOR_COLS,
+                    "Latest Clean": [round(float(latest_row[c]), 2) for c in SENSOR_COLS],
+                    f"EMA (span={ema_span})": [
+                        round(float(latest_row[f"{c}_EMA"]), 2) for c in SENSOR_COLS
+                    ],
+                }
+            )
+            st.markdown("**Stabilized Output (Fed to Stage 3):**")
+            st.dataframe(ema_summary, use_container_width=True, hide_index=True)
+
+        with col_plt:
+            fig_live = go.Figure()
+            fig_live.add_trace(
+                go.Scatter(
+                    x=ema_df["Reading #"],
+                    y=ema_df["K"],
+                    mode="lines+markers",
+                    name="Clean K (mg/kg)",
+                    line=dict(color="#94a3b8", width=1.5),
+                    marker=dict(size=5),
+                )
+            )
+            fig_live.add_trace(
+                go.Scatter(
+                    x=ema_df["Reading #"],
+                    y=ema_df["K_EMA"],
+                    mode="lines",
+                    name="EMA Smoothed K",
+                    line=dict(color="#16a34a", width=3),
+                )
+            )
+            fig_live.update_layout(
+                title=f"EMA Signal Stabilization Across {len(ema_df)} Readings (Potassium K)",
+                xaxis_title="Reading #",
+                yaxis_title="K (mg/kg)",
+                height=310,
+                margin=dict(l=15, r=15, t=40, b=15),
+            )
+            st.plotly_chart(fig_live, use_container_width=True)
+    else:
+        st.info("Complete Stage 1 first, then click **Run Stage 2: Execute EMA Smoothing**.")
+
+    st.divider()
+
+    # ------------------------------------------
+    # STAGE 3: LINEAR REGRESSION (QUANTITIES)
+    # ------------------------------------------
+    st.subheader("📐 Stage 3: Linear Regression — Exact Water & Fertilizer Calculation")
+    if st.button(
+        "▶️ Run Stage 3: Execute Linear Regression",
+        type="primary",
+        disabled=not st.session_state.step2_done,
+    ):
+        st.session_state.step3_done = True
+
+    if st.session_state.step3_done:
+        latest_row = st.session_state.latest_ema_row
+        sensor_dict = {c: float(latest_row[c]) for c in SENSOR_COLS}
+        for c in SENSOR_COLS:
+            sensor_dict[f"{c}_EMA"] = float(latest_row[f"{c}_EMA"])
+
+        pipeline_pred = predict_sequential_pipeline(artifacts, sensor_dict, feature_cols)
+        st.session_state.pipeline_pred = pipeline_pred
+        st.session_state.final_sensor_dict = sensor_dict
+
+        o1, o2, o3, o4 = st.columns(4)
+        o1.metric("💧 Irrigation Water", f"{pipeline_pred['irrigation_liters']} L")
+        o2.metric("🌿 Nitrogen Demand (N)", f"{pipeline_pred['fertilizer_N_g']} g")
+        o3.metric("🧪 Phosphorus Demand (P)", f"{pipeline_pred['fertilizer_P_g']} g")
+        o4.metric("⚡ Potassium Demand (K)", f"{pipeline_pred['fertilizer_K_g']} g")
+    else:
+        st.info("Complete Stage 2 first, then click **Run Stage 3: Execute Linear Regression**.")
+
+    st.divider()
+
+    # ------------------------------------------
+    # STAGE 4: DECISION TREE (PRUNED HIGHLIGHTED PATH)
+    # ------------------------------------------
+    st.subheader("🌳 Stage 4: Decision Tree — Highlighted Decision Path & Safe Alternative")
+    if st.button(
+        "▶️ Run Stage 4: Execute Decision Tree",
+        type="primary",
+        disabled=not st.session_state.step3_done,
+    ):
+        st.session_state.step4_done = True
+
+    if st.session_state.step4_done:
+        pred = st.session_state.pipeline_pred
+        s_in = st.session_state.final_sensor_dict
+
+        st.warning(f"**Decision Tree Classification Output:** {pred['final_recommendation']}")
+
+        tree_fig, path_steps = render_decision_tree_visual(
+            artifacts["dt_classifier"],
+            artifacts["dt_feature_cols"],
+            s_in,
+            pred,
+        )
+
+        st.markdown("#### 🔍 Exact Decision Path Traversed:")
+        for step_str in path_steps:
+            st.markdown(f"- {step_str}")
+
+        st.markdown("#### 🌲 Decision Tree Diagram (Pruned to Active Path & Immediate Siblings):")
+        st.pyplot(tree_fig, use_container_width=True)
+        plt.close(tree_fig)
+    else:
+        st.info("Complete Stage 3 first, then click **Run Stage 4: Execute Decision Tree**.")
+
+    st.divider()
+
+    # ------------------------------------------
+    # STAGE 5: LLM FARMER ADVISOR
+    # ------------------------------------------
+    st.subheader("🤖 Stage 5: LLM Advisor — Final Farmer-Friendly Action Plan")
+    if st.button(
+        "▶️ Run Stage 5: Generate Final LLM Recommendation",
+        type="primary",
+        disabled=not st.session_state.step4_done,
+    ):
+        st.session_state.step5_done = True
+
+    if st.session_state.step5_done:
+        with st.spinner("Translating ML outputs into clear field guidance via LLM..."):
+            advice_text, source_badge = generate_farmer_advice(
+                sensor_readings=st.session_state.final_sensor_dict,
+                pipeline_result=st.session_state.pipeline_pred,
+                api_key=gemini_api_key,
+                language=advice_lang,
+            )
+        st.success(advice_text)
+        st.caption(f"Generated via: {source_badge}")
+    else:
+        st.info("Complete Stage 4 first, then click **Run Stage 5: Generate Final LLM Recommendation**.")
+
 
 # ==========================================
-# القسم الثالث: محاكي التوصيات الفورية
+# PAGE 2: FULL DATASET BENCHMARKS
 # ==========================================
-st.subheader("3. محاكاة التنبؤ الفوري للري والتسميد")
+elif page == "🧪 Full Dataset Benchmarks":
+    st.subheader("1. Outlier Filtering (IQR) & Signal Smoothing (EMA) on Datasets")
 
-if 'sample_row' not in st.session_state:
-    st.session_state.sample_row = test_df.iloc[0].to_dict()
+    col1, col2, col3, col4 = st.columns(4)
+    train_removed = stats["train_before"] - stats["train_after"]
+    test_removed = stats["test_before"] - stats["test_after"]
 
-if st.button("🎲 جلب قراءة عشوائية من ملف الاختبار (test_data.csv)"):
-    st.session_state.sample_row = test_df.sample(1).iloc[0].to_dict()
+    col1.metric(
+        "Training Rows (Clean)",
+        f"{stats['train_after']}",
+        f"-{train_removed} outliers",
+        delta_color="inverse",
+    )
+    col2.metric(
+        "Testing Rows (Clean)",
+        f"{stats['test_after']}",
+        f"-{test_removed} outliers",
+        delta_color="inverse",
+    )
+    col3.metric(
+        "Stage 3: Linear Regression R²",
+        f"{artifacts['lr_metrics']['overall_R2'] * 100:.2f}%",
+    )
+    col4.metric(
+        "Stage 4: Decision Tree Accuracy",
+        f"{artifacts['dt_metrics']['accuracy'] * 100:.2f}%",
+    )
 
-s = st.session_state.sample_row
+    sensor_to_plot = st.selectbox(
+        "Select Sensor to Inspect EMA Signal Smoothing (on test_data.csv):",
+        options=SENSOR_COLS,
+        index=4,
+    )
 
-c1, c2, c3, c4 = st.columns(4)
-in_N = c1.number_input("النيتروجين N (mg/kg)", value=float(s['N']), step=0.5)
-in_P = c2.number_input("الفوسفور P (mg/kg)", value=float(s['P']), step=0.5)
-in_K = c3.number_input("البوتاسيوم K (mg/kg)", value=float(s['K']), step=1.0)
-in_pH = c4.number_input("درجة الحموضة pH", value=float(s['pH']), step=0.1)
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=test_df["timestamp"],
+            y=test_df[sensor_to_plot],
+            mode="lines+markers",
+            name=f"Clean Reading ({sensor_to_plot})",
+            line=dict(color="#94a3b8", width=1.5),
+            marker=dict(size=4),
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=test_df["timestamp"],
+            y=test_df[f"{sensor_to_plot}_EMA"],
+            mode="lines",
+            name=f"EMA Smoothed ({sensor_to_plot}_EMA)",
+            line=dict(color="#16a34a", width=3),
+        )
+    )
+    fig.update_layout(
+        title=f"IQR-Cleaned Signal vs. EMA Trend ({sensor_to_plot})",
+        xaxis_title="Timestamp (2026)",
+        yaxis_title=sensor_to_plot,
+        height=350,
+        margin=dict(l=20, r=20, t=45, b=20),
+    )
+    st.plotly_chart(fig, use_container_width=True)
 
-c5, c6, c7, _ = st.columns(4)
-in_T = c5.number_input("درجة الحرارة T (°C)", value=float(s['T']), step=0.5)
-in_M = c6.number_input("الرطوبة M (%)", value=float(s['M']), step=0.5)
-in_S = c7.number_input("الملوحة S (dS/m)", value=float(s['S']), step=0.05)
+    st.divider()
 
-current_readings = {
-    'N': in_N, 'P': in_P, 'K': in_K,
-    'pH': in_pH, 'T': in_T, 'M': in_M, 'S': in_S
-}
+    st.subheader("2. Stage 3 Evaluation: Linear Regression (Quantity Estimation)")
+    target_labels = {
+        "irrigation_liters": "Irrigation Water (Liters)",
+        "fertilizer_N_g": "Nitrogen Fertilizer N (g)",
+        "fertilizer_P_g": "Phosphorus Fertilizer P (g)",
+        "fertilizer_K_g": "Potassium Fertilizer K (g)",
+    }
 
-active_model = results[selected_model_name]['model']
-prediction = predict_recommendation(active_model, current_readings, feature_cols, target_cols)
+    lr_rows = []
+    for t_key, t_label in target_labels.items():
+        m = artifacts["lr_metrics"]["per_target"][t_key]
+        lr_rows.append(
+            {
+                "Target Output": t_label,
+                "R² Score": m["R2"],
+                "MAE (Mean Absolute Error)": m["MAE"],
+                "MSE (Mean Squared Error)": m["MSE"],
+            }
+        )
+    st.dataframe(pd.DataFrame(lr_rows), use_container_width=True, hide_index=True)
 
-st.markdown(f"#### التوصية الذكية باستخدام نموذج `{selected_model_name}`:")
-r1, r2, r3, r4 = st.columns(4)
-r1.metric("💧 كمية الري المطلوبة", f"{prediction['irrigation_liters']} لتر")
-r2.metric("🌿 سماد النيتروجين (N)", f"{prediction['fertilizer_N_g']} جم")
-r3.metric("🧪 سماد الفوسفور (P)", f"{prediction['fertilizer_P_g']} جم")
-r4.metric("⚡ سماد البوتاسيوم (K)", f"{prediction['fertilizer_K_g']} جم")
+    st.subheader("3. Stage 4 Evaluation: Decision Tree Sample Path & Rules")
+    tree_fig_bench, _ = render_decision_tree_visual

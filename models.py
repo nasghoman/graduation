@@ -1,93 +1,153 @@
 import pandas as pd
 import numpy as np
 from sklearn.linear_model import LinearRegression
-from sklearn.tree import DecisionTreeRegressor
-from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
-from preprocessing import SENSOR_COLS, TARGET_COLS, prepare_datasets
+from sklearn.tree import DecisionTreeClassifier, export_text
+from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score, accuracy_score
+from preprocessing import SENSOR_COLS, TARGET_COLS
 
 
-def train_and_evaluate(train_df: pd.DataFrame, test_df: pd.DataFrame, feature_cols: list, target_cols: list = TARGET_COLS):
+def derive_agronomic_policy(df: pd.DataFrame, quantities: np.ndarray) -> list:
     """
-    تدريب نموذجي Linear Regression و Decision Tree على بيانات التدريب النظيفة،
-    وتقييم أدائهما على بيانات الاختبار المستقلة (test_data.csv).
+    10-Class Agronomic Policy Engine tailored for Omani agricultural conditions.
+    Combines soil sensor readings (pH, S, T, M) with Linear Regression quantities
+    to select safe fertilizer alternatives and irrigation strategies.
     """
+    decisions = []
+    for idx, row in df.iterrows():
+        irr_l, n_g, p_g, k_g = quantities[idx]
+        ph = row["pH"]
+        salinity = row["S"]
+        temp = row["T"]
+        moisture = row["M"]
+
+        if salinity > 2.4:
+            decisions.append("1. Leaching Irrigation First + Low-Salt Humic Foliar (Avoid Granular NPK)")
+        elif temp > 37.5 and moisture < 22.0:
+            decisions.append("2. Split Night/Dawn Drip Irrigation + Seaweed Anti-Heat Stress")
+        elif n_g > 10.0 and k_g > 8.0 and ph >= 7.5:
+            decisions.append("3. Dual Acidifying N-K Blend: Ammonium Sulfate + SOP (High pH)")
+        elif k_g > 8.0 and ph >= 7.5:
+            decisions.append("4. Use Potassium Sulfate (SOP) + Sulfur (Avoid Potassium Nitrate due to High pH)")
+        elif n_g > 10.0 and ph >= 7.5:
+            decisions.append("5. Use Ammonium Sulfate (Acidifying N) instead of Urea (High pH)")
+        elif p_g > 6.0 and ph >= 7.4:
+            decisions.append("6. Use MAP + Chelated Fe/Zn (Avoid DAP in Alkaline Soil)")
+        elif salinity > 1.85 and (n_g > 9.0 or k_g > 8.0):
+            decisions.append("7. Low-EC Liquid Fertigation + 15% Extra Leaching Fraction")
+        elif temp < 22.5 and p_g > 6.0:
+            decisions.append("8. Dilute Phosphoric Acid Drip for Root Uptake in Cool Soil")
+        elif irr_l < 2.2 and (n_g < 6.0 and p_g < 4.5 and k_g < 6.5):
+            decisions.append("9. Optimal Soil Balance — Maintenance Drip Only (No Fertilizer)")
+        else:
+            decisions.append("10. Standard Balanced NPK Fertigation + Regular Drip Schedule")
+
+    return decisions
+
+
+def train_and_evaluate(
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    feature_cols: list,
+    target_cols: list = TARGET_COLS,
+):
     X_train = train_df[feature_cols]
-    y_train = train_df[target_cols]
+    y_train_qty = train_df[target_cols]
 
     X_test = test_df[feature_cols]
-    y_test = test_df[target_cols]
+    y_test_qty = test_df[target_cols]
 
-    # 1. نموذج الانحدار الخطي (Linear Regression)
+    # Stage 1: Linear Regression (Quantitative Calculation)
     lr_model = LinearRegression()
-    lr_model.fit(X_train, y_train)
-    lr_preds = lr_model.predict(X_test)
+    lr_model.fit(X_train, y_train_qty)
 
-    # 2. نموذج شجرة القرار (Decision Tree)
-    dt_model = DecisionTreeRegressor(max_depth=8, min_samples_leaf=3, random_state=42)
-    dt_model.fit(X_train, y_train)
-    dt_preds = dt_model.predict(X_test)
+    train_lr_preds = np.maximum(0.0, lr_model.predict(X_train))
+    test_lr_preds = np.maximum(0.0, lr_model.predict(X_test))
 
-    # حساب المقاييس التفصيلية لكل هدف على حدة
-    def evaluate_predictions(y_true, y_pred):
-        per_target = {}
-        for idx, col in enumerate(target_cols):
-            per_target[col] = {
-                'R2': round(float(r2_score(y_true.iloc[:, idx], y_pred[:, idx])), 4),
-                'MAE': round(float(mean_absolute_error(y_true.iloc[:, idx], y_pred[:, idx])), 4),
-                'MSE': round(float(mean_squared_error(y_true.iloc[:, idx], y_pred[:, idx])), 4),
-            }
-        return {
-            'overall_R2': round(float(r2_score(y_true, y_pred)), 4),
-            'overall_MAE': round(float(mean_absolute_error(y_true, y_pred)), 4),
-            'overall_MSE': round(float(mean_squared_error(y_true, y_pred)), 4),
-            'per_target': per_target,
-            'predictions': y_pred
+    per_target = {}
+    for idx, col in enumerate(target_cols):
+        per_target[col] = {
+            "R2": round(float(r2_score(y_test_qty.iloc[:, idx], test_lr_preds[:, idx])), 4),
+            "MAE": round(float(mean_absolute_error(y_test_qty.iloc[:, idx], test_lr_preds[:, idx])), 4),
+            "MSE": round(float(mean_squared_error(y_test_qty.iloc[:, idx], test_lr_preds[:, idx])), 4),
         }
 
-    results = {
-        'Linear Regression': {
-            'model': lr_model,
-            **evaluate_predictions(y_test, lr_preds)
+    # Stage 2: Decision Tree Classifier (10 Agronomic Policies, Pruned to Remove Redundant Splits)
+    dt_feature_cols = ["pH", "S", "T", "M", "pred_irrigation_L", "pred_N_g", "pred_P_g", "pred_K_g"]
+
+    X_train_dt = train_df[["pH", "S", "T", "M"]].copy()
+    X_train_dt[["pred_irrigation_L", "pred_N_g", "pred_P_g", "pred_K_g"]] = train_lr_preds
+
+    X_test_dt = test_df[["pH", "S", "T", "M"]].copy()
+    X_test_dt[["pred_irrigation_L", "pred_N_g", "pred_P_g", "pred_K_g"]] = test_lr_preds
+
+    y_train_policy = derive_agronomic_policy(train_df, train_lr_preds)
+    y_test_policy = derive_agronomic_policy(test_df, test_lr_preds)
+
+    dt_classifier = DecisionTreeClassifier(
+        max_depth=6,
+        min_samples_leaf=5,
+        ccp_alpha=0.008,
+        random_state=42,
+    )
+    dt_classifier.fit(X_train_dt, y_train_policy)
+    dt_policy_preds = dt_classifier.predict(X_test_dt)
+
+    dt_accuracy = round(float(accuracy_score(y_test_policy, dt_policy_preds)), 4)
+    tree_rules = export_text(dt_classifier, feature_names=dt_feature_cols)
+
+    return {
+        "lr_model": lr_model,
+        "dt_classifier": dt_classifier,
+        "dt_feature_cols": dt_feature_cols,
+        "lr_metrics": {
+            "overall_R2": round(float(r2_score(y_test_qty, test_lr_preds)), 4),
+            "overall_MAE": round(float(mean_absolute_error(y_test_qty, test_lr_preds)), 4),
+            "per_target": per_target,
         },
-        'Decision Tree': {
-            'model': dt_model,
-            **evaluate_predictions(y_test, dt_preds)
-        }
+        "dt_metrics": {
+            "accuracy": dt_accuracy,
+            "tree_rules": tree_rules,
+        },
     }
 
-    return results
 
+def predict_sequential_pipeline(pipeline_artifacts: dict, sensor_readings: dict, feature_cols: list) -> dict:
+    lr_model = pipeline_artifacts["lr_model"]
+    dt_classifier = pipeline_artifacts["dt_classifier"]
+    dt_feature_cols = pipeline_artifacts["dt_feature_cols"]
 
-def predict_recommendation(model, sensor_readings: dict, feature_cols: list, target_cols: list = TARGET_COLS) -> dict:
-    """
-    التنبؤ بكميات الري والتسميد لقراءة مستشعر واحدة جديدة (من الواجهة أو ESP32).
-    """
     row = {}
     for col in SENSOR_COLS:
         val = float(sensor_readings[col])
         row[col] = val
-        # إذا لم تتوفر سلسلة زمنية سابقة لقراءة مفردة، نستخدم القراءة الحالية كقيمة أولية لـ EMA
-        row[f'{col}_EMA'] = float(sensor_readings.get(f'{col}_EMA', val))
+        row[f"{col}_EMA"] = float(sensor_readings.get(f"{col}_EMA", val))
 
-    input_df = pd.DataFrame([row])[feature_cols]
-    pred = model.predict(input_df)[0]
+    input_lr = pd.DataFrame([row])[feature_cols]
+    quantities = np.maximum(0.0, lr_model.predict(input_lr)[0])
 
-    # ضمان عدم وجود قيم سالبة في توصيات الري أو التسميد
-    pred = np.maximum(0.0, pred)
+    irr_l, n_g, p_g, k_g = [round(float(x), 2) for x in quantities]
+
+    input_dt = pd.DataFrame(
+        [
+            {
+                "pH": float(sensor_readings["pH"]),
+                "S": float(sensor_readings["S"]),
+                "T": float(sensor_readings["T"]),
+                "M": float(sensor_readings["M"]),
+                "pred_irrigation_L": irr_l,
+                "pred_N_g": n_g,
+                "pred_P_g": p_g,
+                "pred_K_g": k_g,
+            }
+        ]
+    )[dt_feature_cols]
+
+    final_action = dt_classifier.predict(input_dt)[0]
 
     return {
-        target_cols[i]: round(float(pred[i]), 2)
-        for i in range(len(target_cols))
+        "irrigation_liters": irr_l,
+        "fertilizer_N_g": n_g,
+        "fertilizer_P_g": p_g,
+        "fertilizer_K_g": k_g,
+        "final_recommendation": final_action,
     }
-
-
-# اختبار مستقل للملف للتأكد من الربط مع preprocessing.py
-if __name__ == "__main__":
-    train_df, test_df, features, targets, _ = prepare_datasets()
-    results = train_and_evaluate(train_df, test_df, features, targets)
-
-    for name, res in results.items():
-        print(f"\n=== نموذج: {name} ===")
-        print(f"الدقة العامة (Overall R2): {res['overall_R2']} | متوسط الخطأ (MAE): {res['overall_MAE']}")
-        for target_name, metrics in res['per_target'].items():
-            print(f"  - {target_name}: R2={metrics['R2']}, MAE={metrics['MAE']}")
