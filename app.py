@@ -45,7 +45,7 @@ SENSOR_DISPLAY_LABELS = {
 
 
 @st.cache_resource
-def load_pipeline(ema_span: int):
+def load_pipeline(ema_span: int, _version: int = 2):
     train_raw = pd.read_csv("training_data.csv")
     iqr_bounds = fit_iqr_bounds(train_raw, SENSOR_COLS)
     train_df, test_df, feature_cols, target_cols, stats = prepare_datasets(
@@ -107,14 +107,13 @@ def generate_30_sensor_readings(seed: int = 10) -> tuple[pd.DataFrame, str]:
         }
     )
 
-    # Inject 2 to 6 randomized sensor glitches across different rows & sensors
-    num_glitches = int(rng.integers(2, 7))  # 2, 3, 4, 5, or 6
+    num_glitches = int(rng.integers(2, 7))
     glitch_rows = rng.choice(range(1, n - 1), size=num_glitches, replace=False)
 
     glitch_generators = {
-        "T": lambda: round(float(rng.uniform(75.0, 98.0)), 1),   # Faulty thermal spike
-        "M": lambda: round(float(rng.uniform(88.0, 99.5)), 1),   # Impossible moisture spike
-        "S": lambda: round(float(rng.uniform(7.5, 12.5)), 2),    # Extreme salinity spike
+        "T": lambda: round(float(rng.uniform(75.0, 98.0)), 1),
+        "M": lambda: round(float(rng.uniform(88.0, 99.5)), 1),
+        "S": lambda: round(float(rng.uniform(7.5, 12.5)), 2),
         "pH": lambda: round(float(rng.choice([rng.uniform(1.5, 3.2), rng.uniform(11.0, 13.8)])), 2),
         "N": lambda: round(float(rng.uniform(220.0, 350.0)), 1),
         "P": lambda: round(float(rng.uniform(130.0, 220.0)), 1),
@@ -129,10 +128,6 @@ def generate_30_sensor_readings(seed: int = 10) -> tuple[pd.DataFrame, str]:
 
 
 def fetch_sensor_batch(endpoint_url: str) -> pd.DataFrame:
-    """
-    Fetch either a batch of ~30 readings (JSON list or Firebase dict of records)
-    or a single reading dict from Firebase / ESP32.
-    """
     response = requests.get(endpoint_url, timeout=6)
     response.raise_for_status()
     data = response.json()
@@ -156,10 +151,6 @@ def fetch_sensor_batch(endpoint_url: str) -> pd.DataFrame:
 
 
 def inspect_iqr_anomalies(raw_df: pd.DataFrame, bounds: dict):
-    """
-    Inspect every row against IQR bounds, build an explanation column,
-    and return a Pandas Styler highlighting anomalous cells & rows in red.
-    """
     annotated = raw_df.copy()
     reasons = []
     cell_flags = pd.DataFrame(False, index=annotated.index, columns=annotated.columns)
@@ -199,12 +190,6 @@ def inspect_iqr_anomalies(raw_df: pd.DataFrame, bounds: dict):
 
 
 def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pipeline_pred):
-    """
-    Render a clean, uncluttered Decision Tree showing ONLY meaningful splits along
-    the active decision path and the immediate unchosen sibling node at each split
-    (auto-pruning any split where both branches lead to the exact same class).
-    Active edges and nodes are highlighted in green; unchosen siblings are black.
-    """
     sample_df = pd.DataFrame(
         [
             {
@@ -395,10 +380,6 @@ def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pip
 
 
 def compute_dt_benchmark_metrics(artifacts, test_df, feature_cols):
-    """
-    Retrieve or compute Decision Tree classification metrics (Accuracy, Precision,
-    Recall, and F1-Score) on the cleaned test dataset.
-    """
     dt_metrics = artifacts.get("dt_metrics", {})
     acc = float(dt_metrics.get("accuracy", 0.0))
     precision = dt_metrics.get("precision")
@@ -490,9 +471,6 @@ if "sensor_buffer" not in st.session_state:
 # ==========================================
 if page == "🎛️ Interactive Pipeline Walkthrough":
 
-    # ------------------------------------------
-    # STAGE 0: RAW SENSOR READINGS (~30 READINGS)
-    # ------------------------------------------
     st.subheader(
         f"📡 Stage 0: Raw Soil Sensor Batch ({len(st.session_state.sensor_buffer)} Readings)"
     )
@@ -569,9 +547,6 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
 
     st.divider()
 
-    # ------------------------------------------
-    # STAGE 1: IQR OUTLIER FILTERING (RED HIGHLIGHT)
-    # ------------------------------------------
     st.subheader("🧹 Stage 1: IQR (Interquartile Range) — Outlier Detection & Removal")
     if st.button("▶️ Run Stage 1: Execute IQR Filter", type="primary"):
         st.session_state.step1_done = True
@@ -624,9 +599,6 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
 
     st.divider()
 
-    # ------------------------------------------
-    # STAGE 2: EMA SIGNAL SMOOTHING
-    # ------------------------------------------
     st.subheader("📈 Stage 2: EMA (Exponential Moving Average) — Noise Smoothing")
     if st.button(
         "▶️ Run Stage 2: Execute EMA Smoothing",
@@ -660,9 +632,6 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
 
     st.divider()
 
-    # ------------------------------------------
-    # STAGE 3: LINEAR REGRESSION (QUANTITIES)
-    # ------------------------------------------
     st.subheader("📐 Stage 3: Linear Regression — Exact Water & Fertilizer Calculation")
     if st.button(
         "▶️ Run Stage 3: Execute Linear Regression",
@@ -692,9 +661,6 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
 
     st.divider()
 
-    # ------------------------------------------
-    # STAGE 4: DECISION TREE (PRUNED HIGHLIGHTED PATH)
-    # ------------------------------------------
     st.subheader("🌳 Stage 4: Decision Tree — Highlighted Decision Path & Safe Alternative")
     if st.button(
         "▶️ Run Stage 4: Execute Decision Tree",
@@ -728,9 +694,6 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
 
     st.divider()
 
-    # ------------------------------------------
-    # STAGE 5: LLM FARMER ADVISOR
-    # ------------------------------------------
     st.subheader("🤖 Stage 5: LLM Advisor — Final Farmer-Friendly Action Plan")
     if st.button(
         "▶️ Run Stage 5: Generate Final LLM Recommendation",
@@ -766,6 +729,7 @@ elif page == "🧪 Full Dataset Benchmarks":
     overall_lr_r2_pct = artifacts["lr_metrics"]["overall_R2"] * 100
     dt_bench = compute_dt_benchmark_metrics(artifacts, test_df, feature_cols)
     overall_dt_acc_pct = dt_bench["accuracy"] * 100
+    total_system_pct = (overall_lr_r2_pct + overall_dt_acc_pct) / 2.0
 
     col1.metric(
         "Training Rows (Clean)",
@@ -900,7 +864,6 @@ elif page == "🧪 Full Dataset Benchmarks":
             y_pred = y_test_pred_df[t_key].astype(float).values
             r2_pct = artifacts["lr_metrics"]["per_target"][t_key]["R2"] * 100
 
-            # Best-fit regression line based on test predictions (slope * x + intercept)
             slope, intercept = np.polyfit(y_actual, y_pred, 1)
             x_min = min(y_train_actual.min(), y_actual.min())
             x_max = max(y_train_actual.max(), y_actual.max())
@@ -1016,3 +979,79 @@ elif page == "🧪 Full Dataset Benchmarks":
             }
         )
     st.dataframe(pd.DataFrame(dt_rows), use_container_width=True, hide_index=True)
+
+    st.divider()
+
+    # ------------------------------------------
+    # SECTION 4: OVERALL SYSTEM SCORE & COMPARISON
+    # ------------------------------------------
+    st.subheader("4. Overall System Score & Comparison with Industry Systems")
+
+    sc1, sc2, sc3 = st.columns(3)
+    sc1.metric("Stage 3: Linear Regression (Overall R²)", f"{overall_lr_r2_pct:.2f}%")
+    sc2.metric("Stage 4: Decision Tree (Accuracy)", f"{overall_dt_acc_pct:.2f}%")
+    sc3.metric("⭐ Total System Performance Score", f"{total_system_pct:.2f}%")
+
+    st.latex(
+        r"\text{Total System Score} = \frac{R^2_{\text{LR}} + \text{Accuracy}_{\text{DT}}}{2}"
+    )
+
+    st.markdown(
+        "**Comparison with Well-Known Smart Agriculture & Irrigation Platforms (by Workflow & Capabilities):**"
+    )
+    comparison_df = pd.DataFrame(
+        [
+            {
+                "System / Platform": "Nasgh (This System)",
+                "Primary Focus": "Soil NPK + pH/EC/T/M sensing, exact water & NPK demand per m², 10-class safe fertilizer policy & LLM advice",
+                "Key Inputs": "ESP32 Soil Sensors (N, P, K, pH, T, M, S)",
+                "AI / Analytics Approach": "IQR + EMA ➔ Linear Regression ➔ Decision Tree ➔ LLM Advisor",
+                "Local Suitability (Oman)": "Built specifically for Omani high-pH & saline soil conditions",
+                "Reported Score / Note": f"{total_system_pct:.2f}% composite (test_data.csv)",
+            },
+            {
+                "System / Platform": "Orbia Netafim (GrowSphere FLEX / NetBeat)",
+                "Primary Focus": "Automated precision drip irrigation & fertigation control",
+                "Key Inputs": "Soil moisture, weather & field sensors (e.g., Arable)",
+                "AI / Analytics Approach": "Closed-loop controller & agronomic scheduling",
+                "Local Suitability (Oman)": "Global commercial hardware; requires Netafim ecosystem",
+                "Reported Score / Note": "No single public % benchmark (field-specific)",
+            },
+            {
+                "System / Platform": "CropX",
+                "Primary Focus": "AI-driven irrigation scheduling & soil management",
+                "Key Inputs": "In-ground soil sensors, weather forecasts & crop cycles",
+                "AI / Analytics Approach": "Predictive analytics & automated irrigation insights",
+                "Local Suitability (Oman)": "Commercial subscription & proprietary probes",
+                "Reported Score / Note": "No single public % benchmark (field-specific)",
+            },
+            {
+                "System / Platform": "Sentek (Drill & Drop)",
+                "Primary Focus": "Hyper-localized soil moisture, salinity & temperature profiling",
+                "Key Inputs": "Multi-depth capacitance soil probes",
+                "AI / Analytics Approach": "Sensor telemetry & root-zone tracking",
+                "Local Suitability (Oman)": "Hardware probe focus; no built-in NPK policy LLM",
+                "Reported Score / Note": "No single public % benchmark (sensor hardware)",
+            },
+            {
+                "System / Platform": "Climate FieldView",
+                "Primary Focus": "Equipment-linked field data collection, mapping & record analysis",
+                "Key Inputs": "Machinery telemetry, planting & harvest records",
+                "AI / Analytics Approach": "Field visualization & historical data analytics",
+                "Local Suitability (Oman)": "Designed mainly for large mechanized farms",
+                "Reported Score / Note": "No single public % benchmark (platform tool)",
+            },
+            {
+                "System / Platform": "WiseYield",
+                "Primary Focus": "Yield forecasting, crop suitability & disease checks from photos",
+                "Key Inputs": "Soil, weather, crop history & satellite canopy imagery",
+                "AI / Analytics Approach": "ML forecasting, Vision AI & multi-provider AI cross-check",
+                "Local Suitability (Oman)": "Software-only SaaS (€22+/mo); no custom soil hardware",
+                "Reported Score / Note": "No single public % benchmark (223-crop library)",
+            },
+        ]
+    )
+    st.dataframe(comparison_df, use_container_width=True, hide_index=True)
+    st.caption(
+        "Note: Commercial platforms do not publish a single standardized accuracy percentage because performance varies by crop, climate, and soil setup. Their entries compare workflows and capabilities rather than head-to-head field trials."
+    )
