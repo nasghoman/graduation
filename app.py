@@ -19,14 +19,102 @@ from llm_advisor import generate_farmer_advice
 
 # Page Configuration
 st.set_page_config(
-    page_title="Nasgh Graduation Project",
+    page_title="Nasgh",
     page_icon="🌱",
     layout="wide",
 )
 
-st.title("🌱 Nasgh Graduation Project")
-st.caption(
-    "Interactive Step-by-Step AI Pipeline: 30-Reading Sensor Batch ➔ IQR ➔ EMA ➔ Linear Regression ➔ Decision Tree ➔ LLM"
+# Subtle, warm earthy styling (light background, crisp cards, natural greens)
+st.markdown(
+    """
+    <style>
+        .stApp {
+            background: linear-gradient(180deg, #f6f8f5 0%, #eef3ec 100%);
+            color: #1f2937;
+        }
+        section[data-testid="stSidebar"] {
+            background-color: #eaf1e8;
+            border-right: 1px solid #d5e2d2;
+        }
+        .block-container {
+            padding-top: 2rem;
+            padding-bottom: 3rem;
+        }
+        h1, h2, h3 {
+            color: #1b4332 !important;
+            font-weight: 700 !important;
+        }
+        div[data-testid="stMetric"] {
+            background-color: #ffffff;
+            border: 1px solid #dbe6d8;
+            border-radius: 12px;
+            padding: 14px 18px;
+            box-shadow: 0 2px 6px rgba(27, 67, 50, 0.04);
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        div[data-testid="stMetric"]:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 14px rgba(27, 67, 50, 0.08);
+        }
+        div.stButton > button[kind="primary"] {
+            background-color: #2d6a4f;
+            color: #ffffff;
+            border: none;
+            border-radius: 8px;
+            padding: 0.45rem 1.2rem;
+            font-weight: 600;
+            transition: background-color 0.15s ease;
+        }
+        div.stButton > button[kind="primary"]:hover {
+            background-color: #1b4332;
+            color: #ffffff;
+        }
+        div.stButton > button {
+            border-radius: 8px;
+            border: 1px solid #c9dac6;
+            background-color: #ffffff;
+            color: #1b4332;
+            font-weight: 500;
+        }
+        div.stButton > button:hover {
+            border-color: #2d6a4f;
+            color: #1b4332;
+        }
+        .stage-card {
+            background-color: #ffffff;
+            border: 1px solid #dbe6d8;
+            border-radius: 14px;
+            padding: 18px 22px;
+            margin-bottom: 14px;
+            box-shadow: 0 2px 8px rgba(27, 67, 50, 0.04);
+        }
+        .progress-row {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin: 8px 0 22px 0;
+        }
+        .step-pill {
+            padding: 6px 14px;
+            border-radius: 999px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            border: 1px solid #cfdcd0;
+            background-color: #ffffff;
+            color: #6b7280;
+        }
+        .step-pill-done {
+            background-color: #d8f3dc;
+            border-color: #74c69d;
+            color: #1b4332;
+        }
+        hr {
+            border-top: 1px solid #dce6da;
+            margin: 1.5rem 0;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
 SENSOR_UNITS = {
@@ -58,35 +146,31 @@ def load_pipeline(ema_span: int, _version: int = 2):
 
 
 def generate_30_sensor_readings(seed: int = 10) -> tuple[pd.DataFrame, str]:
-    """
-    Generate realistic 30-reading sensor bursts across 6 distinct Omani soil scenarios
-    with realistic variation, slight time drift, and 2 to 6 randomized sensor glitches.
-    """
     rng = np.random.default_rng(seed)
     n = 30
     scenarios = [
         (
-            "High pH + Potassium (K) Deficiency → Class 4 (Potassium Sulfate SOP)",
+            "High pH + Potassium (K) Deficiency",
             {"N": 65.0, "P": 25.0, "K": 140.0, "pH": 7.72, "T": 33.5, "M": 24.0, "S": 1.75},
         ),
         (
-            "High Salinity Stress (EC > 2.4) → Class 1 (Leaching Irrigation First)",
+            "High Salinity Stress (EC > 2.4)",
             {"N": 54.0, "P": 22.0, "K": 175.0, "pH": 7.42, "T": 34.5, "M": 21.0, "S": 2.95},
         ),
         (
-            "Extreme Heat + Dry Soil → Class 2 (Split Night/Dawn Drip + Seaweed)",
+            "Extreme Heat + Dry Soil",
             {"N": 58.0, "P": 24.0, "K": 180.0, "pH": 7.28, "T": 41.2, "M": 16.5, "S": 1.65},
         ),
         (
-            "High pH + Dual N & K Deficiency → Class 3 (Dual Acidifying N-K Blend)",
+            "High pH + Dual N & K Deficiency",
             {"N": 38.0, "P": 25.0, "K": 135.0, "pH": 7.78, "T": 32.0, "M": 25.5, "S": 1.55},
         ),
         (
-            "High pH + Phosphorus (P) Deficiency → Class 6 (MAP + Chelated Fe/Zn)",
+            "High pH + Phosphorus (P) Deficiency",
             {"N": 68.0, "P": 12.5, "K": 195.0, "pH": 7.66, "T": 30.8, "M": 27.0, "S": 1.48},
         ),
         (
-            "Balanced Soil Conditions → Class 10 (Standard Balanced NPK Fertigation)",
+            "Balanced Soil Conditions",
             {"N": 61.0, "P": 24.0, "K": 188.0, "pH": 7.10, "T": 28.5, "M": 31.0, "S": 1.30},
         ),
     ]
@@ -164,11 +248,11 @@ def inspect_iqr_anomalies(raw_df: pd.DataFrame, bounds: dict):
                     cell_flags.loc[idx, col] = True
                     row_reasons.append(f"{col}={val:.2f} (Valid: {low:.2f}–{high:.2f})")
         if row_reasons:
-            reasons.append("❌ DROPPED: " + ", ".join(row_reasons))
+            reasons.append("Dropped: " + ", ".join(row_reasons))
         else:
-            reasons.append("✅ Valid")
+            reasons.append("Valid")
 
-    annotated["IQR Status & Reason"] = reasons
+    annotated["Status"] = reasons
 
     def highlight_outliers(df_view):
         styles = pd.DataFrame("", index=df_view.index, columns=df_view.columns)
@@ -179,7 +263,7 @@ def inspect_iqr_anomalies(raw_df: pd.DataFrame, bounds: dict):
                 for col in SENSOR_COLS:
                     if cell_flags.loc[idx, col]:
                         styles.loc[idx, col] = (
-                            "background-color: #ef4444; color: #ffffff; font-weight: bold;"
+                            "background-color: #dc2626; color: #ffffff; font-weight: bold;"
                         )
         return styles
 
@@ -238,14 +322,14 @@ def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pip
             threshold = tree_.threshold[node_id]
             val = float(sample_df.iloc[0][feat_name])
             if val <= threshold:
-                sign, branch = "<=", "True (Left)"
+                sign, branch = "<=", "True"
             else:
-                sign, branch = ">", "False (Right)"
+                sign, branch = ">", "False"
             path_steps.append(
-                f"Node {node_id}: `{feat_name}` ({val:.2f}) <= {threshold:.2f}  ➔  **{branch}** ({val:.2f} {sign} {threshold:.2f})"
+                f"`{feat_name}` ({val:.2f}) <= {threshold:.2f} → **{branch}** ({val:.2f} {sign} {threshold:.2f})"
             )
         else:
-            path_steps.append(f"Leaf Node {node_id}: **Final Decision Reached**")
+            path_steps.append(f"Leaf {node_id}: **Final Policy**")
 
     positions = {}
     leaf_slot = [0]
@@ -269,6 +353,8 @@ def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pip
     fig_height = max(5.5, (max_depth_reached + 1) * 1.9)
 
     fig, ax = plt.subplots(figsize=(fig_width, fig_height), dpi=140)
+    fig.patch.set_facecolor("#ffffff")
+    ax.set_facecolor("#ffffff")
     box_w, box_h = 3.5, 1.35
 
     for nid in visible_nodes:
@@ -278,8 +364,8 @@ def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pip
             for child_id, branch_label in [(l_child, "True"), (r_child, "False")]:
                 cx, cy = positions[child_id]
                 is_active_edge = (nid in active_set) and (child_id in active_set)
-                edge_color = "#16a34a" if is_active_edge else "#000000"
-                edge_width = 3.2 if is_active_edge else 1.3
+                edge_color = "#2d6a4f" if is_active_edge else "#94a3b8"
+                edge_width = 3.0 if is_active_edge else 1.2
 
                 arrow = FancyArrowPatch(
                     (px, py - box_h / 2),
@@ -299,14 +385,14 @@ def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pip
                     branch_label,
                     fontsize=8.5,
                     fontweight="bold" if is_active_edge else "normal",
-                    color="#15803d" if is_active_edge else "#000000",
+                    color="#1b4332" if is_active_edge else "#475569",
                     ha="center",
                     va="center",
                     bbox=dict(
                         boxstyle="round,pad=0.15",
                         facecolor="white",
                         edgecolor="none",
-                        alpha=0.85,
+                        alpha=0.9,
                     ),
                     zorder=6,
                 )
@@ -323,23 +409,21 @@ def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pip
         n_samples = int(tree_.n_node_samples[nid])
 
         if not has_visible_children and is_active:
-            label_text = f"Leaf Decision\nsamples = {n_samples}\nclass = {class_name}"
+            label_text = f"Leaf Decision\nsamples = {n_samples}\n{class_name}"
         elif l_child == r_child:
-            label_text = f"Leaf Decision\nsamples = {n_samples}\nclass = {class_name}"
+            label_text = f"Leaf Decision\nsamples = {n_samples}\n{class_name}"
         else:
             feat_name = dt_feature_cols[tree_.feature[nid]]
             thresh = tree_.threshold[nid]
-            suffix = "\n(Subtree collapsed)" if is_pruned_sibling else ""
-            label_text = (
-                f"{feat_name} <= {thresh:.2f}\nsamples = {n_samples}\nclass = {class_name}{suffix}"
-            )
+            suffix = "\n(collapsed)" if is_pruned_sibling else ""
+            label_text = f"{feat_name} <= {thresh:.2f}\nsamples = {n_samples}\n{class_name}{suffix}"
 
         if is_final_decision:
-            fc, ec, lw, tc = "#bbf7d0", "#16a34a", 3.0, "#0f172a"
+            fc, ec, lw, tc = "#b7e4c7", "#1b4332", 2.8, "#0f172a"
         elif is_active:
-            fc, ec, lw, tc = "#dcfce7", "#16a34a", 2.4, "#0f172a"
+            fc, ec, lw, tc = "#d8f3dc", "#2d6a4f", 2.2, "#0f172a"
         else:
-            fc, ec, lw, tc = "#f8fafc", "#000000", 1.2, "#334155"
+            fc, ec, lw, tc = "#f8fafc", "#cbd5e1", 1.2, "#475569"
 
         box = FancyBboxPatch(
             (x - box_w / 2, y - box_h / 2),
@@ -369,12 +453,6 @@ def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pip
     ax.set_xlim(min(xs) - box_w * 0.7, max(xs) + box_w * 0.7)
     ax.set_ylim(min(ys) - box_h * 0.8, max(ys) + box_h * 0.8)
     ax.axis("off")
-    ax.set_title(
-        "Pruned Decision Path View (Green = Active Path | Black = Unchosen Immediate Sibling Branch)",
-        fontsize=12,
-        fontweight="bold",
-        pad=10,
-    )
     plt.tight_layout()
     return fig, path_steps
 
@@ -427,25 +505,32 @@ def reset_step_states():
 
 
 # ==========================================
-# Sidebar Navigation & Settings
+# Sidebar
 # ==========================================
 with st.sidebar:
-    st.header("Navigation")
+    st.markdown("## 🌱 Nasgh")
     page = st.radio(
-        "Go to:",
-        options=["🎛️ Interactive Pipeline Walkthrough", "🧪 Full Dataset Benchmarks"],
+        "View",
+        options=["Pipeline Demo", "Model Benchmarks"],
         index=0,
+        label_visibility="collapsed",
     )
 
     st.divider()
-    st.header("Pipeline & LLM Settings")
-    ema_span = st.slider("EMA Smoothing Window (Span)", min_value=2, max_value=15, value=5)
+    st.markdown("### Settings")
+    ema_span = st.slider("EMA Window", min_value=2, max_value=15, value=5)
     gemini_api_key = st.text_input(
-        "Gemini API Key (LLM Stage)", type="password", placeholder="AIzaSy..."
+        "Gemini API Key", type="password", placeholder="Optional"
     )
-    advice_lang = st.selectbox("LLM Output Language", options=["English", "Arabic"], index=0)
+    advice_lang = st.selectbox("Advice Language", options=["English", "Arabic"], index=0)
 
-    if st.button("🔄 Reset All Demo Steps", use_container_width=True):
+    st.divider()
+    if st.button("▶ Run All Stages", type="primary", use_container_width=True):
+        for k in ["step1_done", "step2_done", "step3_done", "step4_done", "step5_done"]:
+            st.session_state[k] = True
+        st.rerun()
+
+    if st.button("↺ Reset Steps", use_container_width=True):
         reset_step_states()
         st.rerun()
 
@@ -467,41 +552,56 @@ if "sensor_buffer" not in st.session_state:
 
 
 # ==========================================
-# PAGE 1: INTERACTIVE STEP-BY-STEP WALKTHROUGH
+# PAGE 1: PIPELINE DEMO
 # ==========================================
-if page == "🎛️ Interactive Pipeline Walkthrough":
+if page == "Pipeline Demo":
+    st.title("Nasgh Soil Analysis")
 
-    st.subheader(
-        f"📡 Stage 0: Raw Soil Sensor Batch ({len(st.session_state.sensor_buffer)} Readings)"
+    # Compact status pills
+    pills = [
+        ("1. IQR Filter", st.session_state.step1_done),
+        ("2. EMA Smoothing", st.session_state.step2_done),
+        ("3. Linear Regression", st.session_state.step3_done),
+        ("4. Decision Tree", st.session_state.step4_done),
+        ("5. Advisor", st.session_state.step5_done),
+    ]
+    pills_html = "".join(
+        [
+            f'<span class="step-pill {"step-pill-done" if done else ""}">{"✓ " if done else ""}{label}</span>'
+            for label, done in pills
+        ]
     )
+    st.markdown(f'<div class="progress-row">{pills_html}</div>', unsafe_allow_html=True)
 
-    col_src, col_act1, col_act2 = st.columns([2, 1, 1])
+    # Stage 0: Sensor Batch
+    st.subheader(f"Sensor Batch · {st.session_state.scenario_name}")
+
+    col_src, col_act1, col_act2 = st.columns([2.2, 1, 1])
     source_mode = col_src.selectbox(
-        "Sensor Source:",
-        options=["Simulated 30-Reading Sensor Stream", "Live Firebase / ESP32 Endpoint"],
+        "Source",
+        options=["Simulated Stream (30 Readings)", "Live Firebase / ESP32"],
         label_visibility="collapsed",
     )
 
-    if source_mode == "Live Firebase / ESP32 Endpoint":
+    if source_mode == "Live Firebase / ESP32":
         c_url, c_fetch = st.columns([4, 1])
         sensor_url = c_url.text_input(
-            "Endpoint URL:",
+            "Endpoint URL",
             value="https://your-project-id-default-rtdb.firebaseio.com/sensor_batch.json",
             label_visibility="collapsed",
         )
-        if c_fetch.button("📥 Pull Batch (~30)", use_container_width=True):
+        if c_fetch.button("Pull Batch", use_container_width=True):
             try:
                 batch_df = fetch_sensor_batch(sensor_url)
                 st.session_state.sensor_buffer = batch_df
-                st.session_state.scenario_name = "Live Firebase / ESP32 Telemetry"
+                st.session_state.scenario_name = "Live Sensor Telemetry"
                 st.session_state.sim_counter += 1
                 reset_step_states()
-                st.success(f"Fetched {len(batch_df)} readings from sensor endpoint!")
                 st.rerun()
             except Exception as e:
-                st.error(f"Sensor fetch error: {e}")
+                st.error(f"Could not fetch data: {e}")
     else:
-        if col_act1.button("🎲 Generate New 30 Readings", use_container_width=True):
+        if col_act1.button("New Batch", use_container_width=True):
             st.session_state.sim_counter += 1
             st.session_state.sensor_buffer, st.session_state.scenario_name = (
                 generate_30_sensor_readings(seed=st.session_state.sim_counter)
@@ -509,7 +609,7 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
             reset_step_states()
             st.rerun()
 
-        if col_act2.button("⚠️ Inject Random Glitches", use_container_width=True):
+        if col_act2.button("Add Glitches", use_container_width=True):
             buf = st.session_state.sensor_buffer.copy()
             rng_btn = np.random.default_rng()
             num_g = int(rng_btn.integers(2, 7))
@@ -529,9 +629,6 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
             reset_step_states()
             st.rerun()
 
-    st.caption(
-        f"**Active Scenario:** {st.session_state.scenario_name} — scrollable & editable:"
-    )
     edited_buffer = st.data_editor(
         st.session_state.sensor_buffer,
         use_container_width=True,
@@ -547,8 +644,10 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
 
     st.divider()
 
-    st.subheader("🧹 Stage 1: IQR (Interquartile Range) — Outlier Detection & Removal")
-    if st.button("▶️ Run Stage 1: Execute IQR Filter", type="primary"):
+    # Stage 1: IQR
+    c_h1, c_b1 = st.columns([4, 1.2])
+    c_h1.subheader("1. Outlier Filter (IQR)")
+    if c_b1.button("Run IQR Filter", type="primary", use_container_width=True):
         st.session_state.step1_done = True
 
     if st.session_state.step1_done:
@@ -558,20 +657,16 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
         st.session_state.clean_buffer = clean_df
 
         c1, c2, c3 = st.columns(3)
-        c1.metric("Raw Readings Received", f"{len(raw_df)}")
+        c1.metric("Raw Readings", f"{len(raw_df)}")
         c2.metric(
-            "Outliers Highlighted & Dropped",
+            "Outliers Removed",
             f"{removed_count}",
-            delta=f"-{removed_count} faulty" if removed_count > 0 else "Clean",
+            delta=f"-{removed_count}" if removed_count > 0 else "Clean",
             delta_color="inverse",
         )
-        c3.metric("Valid Readings Passed to EMA", f"{len(clean_df)}")
+        c3.metric("Valid Readings", f"{len(clean_df)}")
 
         _, styled_iqr_table = inspect_iqr_anomalies(raw_df, iqr_bounds)
-        st.markdown(
-            "**IQR Inspection Table (Anomalous Values Highlighted in Red with Removal Reason):**"
-        )
-
         iqr_col_config = {
             col: st.column_config.NumberColumn(SENSOR_DISPLAY_LABELS[col], format="%.2f")
             for col in SENSOR_COLS
@@ -581,29 +676,28 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
             styled_iqr_table,
             use_container_width=True,
             hide_index=True,
-            height=300,
+            height=260,
             column_config=iqr_col_config,
         )
 
-        with st.expander(f"View Final Cleaned Dataset ({len(clean_df)} Valid Rows Passed to Stage 2)"):
+        with st.expander(f"Cleaned Readings ({len(clean_df)} rows)"):
             st.dataframe(
                 clean_df,
                 use_container_width=True,
                 hide_index=True,
                 column_config=iqr_col_config,
             )
-    else:
-        st.info(
-            "Click **Run Stage 1: Execute IQR Filter** above to highlight anomalous readings in red and remove them."
-        )
 
     st.divider()
 
-    st.subheader("📈 Stage 2: EMA (Exponential Moving Average) — Noise Smoothing")
-    if st.button(
-        "▶️ Run Stage 2: Execute EMA Smoothing",
+    # Stage 2: EMA
+    c_h2, c_b2 = st.columns([4, 1.2])
+    c_h2.subheader("2. Signal Smoothing (EMA)")
+    if c_b2.button(
+        "Run EMA",
         type="primary",
         disabled=not st.session_state.step1_done,
+        use_container_width=True,
     ):
         st.session_state.step2_done = True
 
@@ -611,7 +705,6 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
         clean_df = st.session_state.clean_buffer
         ema_df = add_ema_features(clean_df, SENSOR_COLS, span=ema_span)
         st.session_state.ema_buffer = ema_df
-
         latest_row = ema_df.iloc[-1]
         st.session_state.latest_ema_row = latest_row
 
@@ -625,18 +718,18 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
                 ],
             }
         )
-        st.markdown("**Stabilized Output (Fed to Stage 3):**")
         st.dataframe(ema_summary, use_container_width=True, hide_index=True)
-    else:
-        st.info("Complete Stage 1 first, then click **Run Stage 2: Execute EMA Smoothing**.")
 
     st.divider()
 
-    st.subheader("📐 Stage 3: Linear Regression — Exact Water & Fertilizer Calculation")
-    if st.button(
-        "▶️ Run Stage 3: Execute Linear Regression",
+    # Stage 3: Linear Regression
+    c_h3, c_b3 = st.columns([4, 1.2])
+    c_h3.subheader("3. Water & Nutrient Demand")
+    if c_b3.button(
+        "Calculate Demand",
         type="primary",
         disabled=not st.session_state.step2_done,
+        use_container_width=True,
     ):
         st.session_state.step3_done = True
 
@@ -650,22 +743,22 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
         st.session_state.pipeline_pred = pipeline_pred
         st.session_state.final_sensor_dict = sensor_dict
 
-        st.caption("Estimated resource demand per square meter (m²):")
         o1, o2, o3, o4 = st.columns(4)
-        o1.metric("💧 Irrigation Water / m²", f"{pipeline_pred['irrigation_liters']} L/m²")
-        o2.metric("🌿 Nitrogen Demand (N) / m²", f"{pipeline_pred['fertilizer_N_g']} g/m²")
-        o3.metric("🧪 Phosphorus Demand (P) / m²", f"{pipeline_pred['fertilizer_P_g']} g/m²")
-        o4.metric("⚡ Potassium Demand (K) / m²", f"{pipeline_pred['fertilizer_K_g']} g/m²")
-    else:
-        st.info("Complete Stage 2 first, then click **Run Stage 3: Execute Linear Regression**.")
+        o1.metric("💧 Water", f"{pipeline_pred['irrigation_liters']} L/m²")
+        o2.metric("🌿 Nitrogen (N)", f"{pipeline_pred['fertilizer_N_g']} g/m²")
+        o3.metric("🧪 Phosphorus (P)", f"{pipeline_pred['fertilizer_P_g']} g/m²")
+        o4.metric("⚡ Potassium (K)", f"{pipeline_pred['fertilizer_K_g']} g/m²")
 
     st.divider()
 
-    st.subheader("🌳 Stage 4: Decision Tree — Highlighted Decision Path & Safe Alternative")
-    if st.button(
-        "▶️ Run Stage 4: Execute Decision Tree",
+    # Stage 4: Decision Tree
+    c_h4, c_b4 = st.columns([4, 1.2])
+    c_h4.subheader("4. Agronomic Policy")
+    if c_b4.button(
+        "Find Policy",
         type="primary",
         disabled=not st.session_state.step3_done,
+        use_container_width=True,
     ):
         st.session_state.step4_done = True
 
@@ -673,7 +766,7 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
         pred = st.session_state.pipeline_pred
         s_in = st.session_state.final_sensor_dict
 
-        st.warning(f"**Decision Tree Classification Output:** {pred['final_recommendation']}")
+        st.success(f"**Recommended Policy:** {pred['final_recommendation']}")
 
         tree_fig, path_steps = render_decision_tree_visual(
             artifacts["dt_classifier"],
@@ -682,53 +775,52 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
             pred,
         )
 
-        st.markdown("#### 🔍 Exact Decision Path Traversed:")
-        for step_str in path_steps:
-            st.markdown(f"- {step_str}")
+        with st.expander("Decision Path Details"):
+            for step_str in path_steps:
+                st.markdown(f"- {step_str}")
 
-        st.markdown("#### 🌲 Decision Tree Diagram (Pruned to Active Path & Immediate Siblings):")
         st.pyplot(tree_fig, use_container_width=True)
         plt.close(tree_fig)
-    else:
-        st.info("Complete Stage 3 first, then click **Run Stage 4: Execute Decision Tree**.")
 
     st.divider()
 
-    st.subheader("🤖 Stage 5: LLM Advisor — Final Farmer-Friendly Action Plan")
-    if st.button(
-        "▶️ Run Stage 5: Generate Final LLM Recommendation",
+    # Stage 5: Advisor
+    c_h5, c_b5 = st.columns([4, 1.2])
+    c_h5.subheader("5. Field Recommendation")
+    if c_b5.button(
+        "Generate Advice",
         type="primary",
         disabled=not st.session_state.step4_done,
+        use_container_width=True,
     ):
         st.session_state.step5_done = True
 
     if st.session_state.step5_done:
-        with st.spinner("Translating ML outputs into clear field guidance via LLM..."):
-            advice_text, source_badge = generate_farmer_advice(
+        with st.spinner("Preparing recommendation..."):
+            advice_text, _ = generate_farmer_advice(
                 sensor_readings=st.session_state.final_sensor_dict,
                 pipeline_result=st.session_state.pipeline_pred,
                 api_key=gemini_api_key,
                 language=advice_lang,
             )
         st.success(advice_text)
-        st.caption(f"Generated via: {source_badge}")
-    else:
-        st.info("Complete Stage 4 first, then click **Run Stage 5: Generate Final LLM Recommendation**.")
 
 
 # ==========================================
-# PAGE 2: FULL DATASET BENCHMARKS
+# PAGE 2: MODEL BENCHMARKS
 # ==========================================
-elif page == "🧪 Full Dataset Benchmarks":
-    st.subheader("1. Outlier Filtering (IQR) & Signal Smoothing (EMA) on Datasets")
+elif page == "Model Benchmarks":
+    st.title("Model Benchmarks")
 
     overall_lr_r2_pct = artifacts["lr_metrics"]["overall_R2"] * 100
     dt_bench = compute_dt_benchmark_metrics(artifacts, test_df, feature_cols)
     overall_dt_acc_pct = dt_bench["accuracy"] * 100
     total_system_pct = (overall_lr_r2_pct + overall_dt_acc_pct) / 2.0
 
+    # 1. EMA Signal Smoothing
+    st.subheader("1. EMA Signal Smoothing")
     sensor_to_plot = st.selectbox(
-        "Select Sensor to Inspect EMA Signal Smoothing (on test_data.csv):",
+        "Sensor",
         options=SENSOR_COLS,
         index=4,
     )
@@ -739,7 +831,7 @@ elif page == "🧪 Full Dataset Benchmarks":
             x=test_df["timestamp"],
             y=test_df[sensor_to_plot],
             mode="lines+markers",
-            name=f"Clean Reading ({SENSOR_DISPLAY_LABELS[sensor_to_plot]})",
+            name=f"Clean ({SENSOR_DISPLAY_LABELS[sensor_to_plot]})",
             line=dict(color="#94a3b8", width=1.5),
             marker=dict(size=4),
         )
@@ -749,60 +841,30 @@ elif page == "🧪 Full Dataset Benchmarks":
             x=test_df["timestamp"],
             y=test_df[f"{sensor_to_plot}_EMA"],
             mode="lines",
-            name=f"EMA Smoothed ({sensor_to_plot}_EMA)",
-            line=dict(color="#16a34a", width=3),
+            name=f"EMA ({sensor_to_plot}_EMA)",
+            line=dict(color="#2d6a4f", width=3),
         )
     )
     fig.update_layout(
-        title=f"IQR-Cleaned Signal vs. EMA Trend ({SENSOR_DISPLAY_LABELS[sensor_to_plot]})",
-        xaxis_title="Timestamp (2026)",
+        plot_bgcolor="#ffffff",
+        paper_bgcolor="#ffffff",
+        xaxis_title="Timestamp",
         yaxis_title=SENSOR_DISPLAY_LABELS[sensor_to_plot],
-        height=350,
-        margin=dict(l=20, r=20, t=45, b=20),
+        height=340,
+        margin=dict(l=20, r=20, t=25, b=20),
     )
     st.plotly_chart(fig, use_container_width=True)
 
     st.divider()
 
-    # ------------------------------------------
-    # STAGE 3 BENCHMARK: LINEAR REGRESSION
-    # ------------------------------------------
-    st.subheader("2. Stage 3 Evaluation: Linear Regression (Quantity Estimation)")
-
-    st.markdown(
-        f"**Overall Multi-Output $R^2$ Score:** **`{overall_lr_r2_pct:.2f}%`**"
-    )
-
-    st.markdown("**How Each Test Was Done:**")
-    st.markdown(
-        """
-- The model was trained on the cleaned and EMA-smoothed **`training_data.csv`** (`N = {train_n}` rows) using the soil sensor features (`N, P, K, pH, T, M, S` and their corresponding EMA values).
-- Predictions were generated on the unseen **`test_data.csv`** (`N = {test_n}` rows) after applying the same IQR filter and EMA smoothing.
-- Each predicted output ($\\hat{{y}}_i$) for Irrigation Water, Nitrogen, Phosphorus, and Potassium was compared against the actual ground-truth value ($y_i$) using three standard regression tests:
-  - **$R^2$ (Coefficient of Determination):** Measures the percentage of variance explained by the model (higher is better; 100% = exact match).
-  - **MAE (Mean Absolute Error):** Measures the average absolute difference between predicted and actual demand in the output's unit (L/m² or g/m²).
-  - **MSE (Mean Squared Error):** Squares each error before averaging, heavily penalizing large prediction errors.
-""".format(
-            train_n=stats["train_after"], test_n=stats["test_after"]
-        )
-    )
-
-    eq_c1, eq_c2, eq_c3 = st.columns(3)
-    with eq_c1:
-        st.markdown("**R² Score Equation**")
-        st.latex(r"R^2 = 1 - \frac{\sum_{i=1}^{n}(y_i - \hat{y}_i)^2}{\sum_{i=1}^{n}(y_i - \bar{y})^2}")
-    with eq_c2:
-        st.markdown("**MAE Equation**")
-        st.latex(r"\text{MAE} = \frac{1}{n}\sum_{i=1}^{n}|y_i - \hat{y}_i|")
-    with eq_c3:
-        st.markdown("**MSE Equation**")
-        st.latex(r"\text{MSE} = \frac{1}{n}\sum_{i=1}^{n}(y_i - \hat{y}_i)^2")
+    # 2. Linear Regression Evaluation
+    st.subheader("2. Linear Regression")
 
     target_labels = {
-        "irrigation_liters": "Irrigation Water (Liters / m²)",
-        "fertilizer_N_g": "Nitrogen Fertilizer N (g / m²)",
-        "fertilizer_P_g": "Phosphorus Fertilizer P (g / m²)",
-        "fertilizer_K_g": "Potassium Fertilizer K (g / m²)",
+        "irrigation_liters": "Irrigation Water (L/m²)",
+        "fertilizer_N_g": "Nitrogen N (g/m²)",
+        "fertilizer_P_g": "Phosphorus P (g/m²)",
+        "fertilizer_K_g": "Potassium K (g/m²)",
     }
 
     lr_rows = []
@@ -810,27 +872,20 @@ elif page == "🧪 Full Dataset Benchmarks":
         m = artifacts["lr_metrics"]["per_target"][t_key]
         lr_rows.append(
             {
-                "Target Output": t_label,
-                "R² Score": f"{m['R2']:.4f}",
-                "R² Percentage (%)": f"{m['R2'] * 100:.2f}%",
-                "MAE (Mean Absolute Error)": f"{m['MAE']:.4f}",
-                "MSE (Mean Squared Error)": f"{m['MSE']:.4f}",
+                "Target": t_label,
+                "R²": f"{m['R2']:.4f}",
+                "R² (%)": f"{m['R2'] * 100:.2f}%",
+                "MAE": f"{m['MAE']:.4f}",
+                "MSE": f"{m['MSE']:.4f}",
             }
         )
     st.dataframe(pd.DataFrame(lr_rows), use_container_width=True, hide_index=True)
 
-    # 4 Interactive Linear Regression Graphs (X = Measured Value, Y = Needed Amount)
-    st.markdown("#### 📈 Linear Regression Graphs (Click Legend Items to Show Test Samples & Best-Fit Line)")
-    st.caption(
-        "By default only **Training Samples** are shown. Click **Test Samples** or **Best-Fit Line** in each graph's legend to display them. "
-        "Each chart is a 2D projection of the **multivariate** Linear Regression model, which uses all 7 sensors and their EMA values."
-    )
-
     x_sensor_map = {
-        "irrigation_liters": ("M", "Measured Soil Moisture M (%)"),
-        "fertilizer_N_g": ("N", "Measured Soil Nitrogen N (mg/kg)"),
-        "fertilizer_P_g": ("P", "Measured Soil Phosphorus P (mg/kg)"),
-        "fertilizer_K_g": ("K", "Measured Soil Potassium K (mg/kg)"),
+        "irrigation_liters": ("M", "Measured Moisture M (%)"),
+        "fertilizer_N_g": ("N", "Measured Nitrogen N (mg/kg)"),
+        "fertilizer_P_g": ("P", "Measured Phosphorus P (mg/kg)"),
+        "fertilizer_K_g": ("K", "Measured Potassium K (mg/kg)"),
     }
     y_amount_map = {
         "irrigation_liters": "Needed Water (L/m²)",
@@ -840,10 +895,8 @@ elif page == "🧪 Full Dataset Benchmarks":
     }
 
     target_keys = list(target_labels.keys())
-
     y_test_pred_all = np.maximum(0.0, artifacts["lr_model"].predict(test_df[feature_cols]))
     y_test_pred_df = pd.DataFrame(y_test_pred_all, columns=target_cols, index=test_df.index)
-
     lr_coefs = artifacts["lr_model"].coef_
 
     for row_idx in range(0, len(target_keys), 2):
@@ -873,7 +926,7 @@ elif page == "🧪 Full Dataset Benchmarks":
                     y=y_train_needed,
                     mode="markers",
                     name="Training Samples",
-                    marker=dict(color="#16a34a", size=6, opacity=0.55),
+                    marker=dict(color="#2d6a4f", size=6, opacity=0.55),
                     visible=True,
                 )
             )
@@ -899,15 +952,16 @@ elif page == "🧪 Full Dataset Benchmarks":
             )
             fig_lr.update_layout(
                 title=f"{target_labels[t_key]} — R² = {r2_pct:.2f}%",
+                plot_bgcolor="#ffffff",
+                paper_bgcolor="#ffffff",
                 xaxis_title=x_label,
                 yaxis_title=y_label,
-                height=350,
+                height=340,
                 margin=dict(l=20, r=20, t=45, b=20),
                 legend=dict(orientation="h", yanchor="bottom", y=-0.38, xanchor="center", x=0.5),
             )
             col_widget.plotly_chart(fig_lr, use_container_width=True)
 
-            # Show multivariate clarification + top 3 learned feature weights
             t_idx = target_cols.index(t_key)
             weights = sorted(
                 zip(feature_cols, lr_coefs[t_idx]),
@@ -915,53 +969,16 @@ elif page == "🧪 Full Dataset Benchmarks":
                 reverse=True,
             )[:3]
             weights_str = ", ".join([f"`{name}`: {w:+.3f}" for name, w in weights])
-            col_widget.caption(
-                f"2D marginal trend line of the multivariate model (all {len(feature_cols)} features). "
-                f"**Top weights:** {weights_str}"
-            )
+            col_widget.caption(f"Top weights (all {len(feature_cols)} features): {weights_str}")
 
     st.divider()
 
-    # ------------------------------------------
-    # STAGE 4 BENCHMARK: DECISION TREE
-    # ------------------------------------------
-    st.subheader("3. Stage 4 Evaluation: Decision Tree (Classification Tests)")
-
-    st.markdown(
-        f"**Total Classification Accuracy:** **`{overall_dt_acc_pct:.2f}%`**"
-    )
-
-    st.markdown("**How Each Test Was Done:**")
-    st.markdown(
-        """
-- Each cleaned row in **`test_data.csv`** (`N = {test_n}` rows) was passed through the full sequential pipeline (Stage 3 Linear Regression outputs combined with `pH`, `S`, `T`, `M`).
-- The predicted agronomic recommendation class was compared against the ground-truth label using four standard classification metrics:
-  - **Accuracy:** Total percentage of correctly classified soil recommendations out of all test rows.
-  - **Precision:** Out of all times the tree predicted a class, the percentage that was actually correct.
-  - **Recall:** Out of all actual instances of a class, the percentage the tree correctly identified.
-  - **F1-Score:** The harmonic mean of Precision and Recall, balancing false positives and false negatives.
-""".format(
-            test_n=stats["test_after"]
-        )
-    )
-
-    dt_eq1, dt_eq2, dt_eq3, dt_eq4 = st.columns(4)
-    with dt_eq1:
-        st.markdown("**Accuracy**")
-        st.latex(r"\text{Acc} = \frac{TP + TN}{TP + TN + FP + FN}")
-    with dt_eq2:
-        st.markdown("**Precision**")
-        st.latex(r"\text{Prec} = \frac{TP}{TP + FP}")
-    with dt_eq3:
-        st.markdown("**Recall**")
-        st.latex(r"\text{Rec} = \frac{TP}{TP + FN}")
-    with dt_eq4:
-        st.markdown("**F1-Score**")
-        st.latex(r"F_1 = 2 \cdot \frac{\text{Prec} \cdot \text{Rec}}{\text{Prec} + \text{Rec}}")
+    # 3. Decision Tree Evaluation
+    st.subheader("3. Decision Tree")
 
     dt_rows = [
         {
-            "Metric": "Overall Accuracy (Total %)",
+            "Metric": "Accuracy",
             "Score": f"{dt_bench['accuracy']:.4f}",
             "Percentage (%)": f"{dt_bench['accuracy'] * 100:.2f}%",
         }
@@ -994,76 +1011,64 @@ elif page == "🧪 Full Dataset Benchmarks":
 
     st.divider()
 
-    # ------------------------------------------
-    # SECTION 4: OVERALL SYSTEM SCORE & COMPARISON
-    # ------------------------------------------
-    st.subheader("4. Overall System Score & Comparison with Industry Systems")
+    # 4. Overall Score & Comparison
+    st.subheader("4. Overall Score & System Comparison")
 
     sc1, sc2, sc3 = st.columns(3)
-    sc1.metric("Stage 3: Linear Regression (Overall R²)", f"{overall_lr_r2_pct:.2f}%")
-    sc2.metric("Stage 4: Decision Tree (Accuracy)", f"{overall_dt_acc_pct:.2f}%")
-    sc3.metric("⭐ Total System Performance Score", f"{total_system_pct:.2f}%")
+    sc1.metric("Linear Regression (R²)", f"{overall_lr_r2_pct:.2f}%")
+    sc2.metric("Decision Tree (Accuracy)", f"{overall_dt_acc_pct:.2f}%")
+    sc3.metric("Total System Score", f"{total_system_pct:.2f}%")
 
-    st.latex(
-        r"\text{Total System Score} = \frac{R^2_{\text{LR}} + \text{Accuracy}_{\text{DT}}}{2}"
-    )
-
-    st.markdown(
-        "**Comparison with Well-Known Smart Agriculture & Irrigation Platforms (by Workflow & Capabilities):**"
-    )
     comparison_df = pd.DataFrame(
         [
             {
-                "System / Platform": "Nasgh (This System)",
-                "Primary Focus": "Soil NPK + pH/EC/T/M sensing, exact water & NPK demand per m², 10-class safe fertilizer policy & LLM advice",
-                "Key Inputs": "ESP32 Soil Sensors (N, P, K, pH, T, M, S)",
-                "AI / Analytics Approach": "IQR + EMA ➔ Linear Regression ➔ Decision Tree ➔ LLM Advisor",
-                "Local Suitability (Oman)": "Built specifically for Omani high-pH & saline soil conditions",
-                "Reported Score / Note": f"{total_system_pct:.2f}% composite (test_data.csv)",
+                "System": "Nasgh",
+                "Focus": "Soil NPK + pH/EC/T/M, exact water & NPK demand, 10-class policy & advisor",
+                "Inputs": "ESP32 Soil Sensors (N, P, K, pH, T, M, S)",
+                "Approach": "IQR + EMA → Linear Regression → Decision Tree → LLM",
+                "Oman Fit": "Tailored for high-pH & saline soil",
+                "Score": f"{total_system_pct:.2f}%",
             },
             {
-                "System / Platform": "Orbia Netafim (GrowSphere FLEX / NetBeat)",
-                "Primary Focus": "Automated precision drip irrigation & fertigation control",
-                "Key Inputs": "Soil moisture, weather & field sensors (e.g., Arable)",
-                "AI / Analytics Approach": "Closed-loop controller & agronomic scheduling",
-                "Local Suitability (Oman)": "Global commercial hardware; requires Netafim ecosystem",
-                "Reported Score / Note": "No single public % benchmark (field-specific)",
+                "System": "Orbia Netafim (GrowSphere / NetBeat)",
+                "Focus": "Automated precision drip irrigation & fertigation control",
+                "Inputs": "Soil moisture, weather & field sensors",
+                "Approach": "Closed-loop controller & scheduling",
+                "Oman Fit": "Requires Netafim ecosystem",
+                "Score": "Field-specific",
             },
             {
-                "System / Platform": "CropX",
-                "Primary Focus": "AI-driven irrigation scheduling & soil management",
-                "Key Inputs": "In-ground soil sensors, weather forecasts & crop cycles",
-                "AI / Analytics Approach": "Predictive analytics & automated irrigation insights",
-                "Local Suitability (Oman)": "Commercial subscription & proprietary probes",
-                "Reported Score / Note": "No single public % benchmark (field-specific)",
+                "System": "CropX",
+                "Focus": "Irrigation scheduling & soil management",
+                "Inputs": "In-ground soil probes & weather forecasts",
+                "Approach": "Predictive analytics & alerts",
+                "Oman Fit": "Commercial subscription & probes",
+                "Score": "Field-specific",
             },
             {
-                "System / Platform": "Sentek (Drill & Drop)",
-                "Primary Focus": "Hyper-localized soil moisture, salinity & temperature profiling",
-                "Key Inputs": "Multi-depth capacitance soil probes",
-                "AI / Analytics Approach": "Sensor telemetry & root-zone tracking",
-                "Local Suitability (Oman)": "Hardware probe focus; no built-in NPK policy LLM",
-                "Reported Score / Note": "No single public % benchmark (sensor hardware)",
+                "System": "Sentek (Drill & Drop)",
+                "Focus": "Multi-depth moisture, salinity & temperature profiling",
+                "Inputs": "Capacitance soil probes",
+                "Approach": "Sensor telemetry & root-zone tracking",
+                "Oman Fit": "Hardware focus; no NPK policy advisor",
+                "Score": "Sensor hardware",
             },
             {
-                "System / Platform": "Climate FieldView",
-                "Primary Focus": "Equipment-linked field data collection, mapping & record analysis",
-                "Key Inputs": "Machinery telemetry, planting & harvest records",
-                "AI / Analytics Approach": "Field visualization & historical data analytics",
-                "Local Suitability (Oman)": "Designed mainly for large mechanized farms",
-                "Reported Score / Note": "No single public % benchmark (platform tool)",
+                "System": "Climate FieldView",
+                "Focus": "Equipment-linked field data & yield mapping",
+                "Inputs": "Machinery telemetry & harvest records",
+                "Approach": "Historical mapping & analytics",
+                "Oman Fit": "Best for large mechanized farms",
+                "Score": "Platform tool",
             },
             {
-                "System / Platform": "WiseYield",
-                "Primary Focus": "Yield forecasting, crop suitability & disease checks from photos",
-                "Key Inputs": "Soil, weather, crop history & satellite canopy imagery",
-                "AI / Analytics Approach": "ML forecasting, Vision AI & multi-provider AI cross-check",
-                "Local Suitability (Oman)": "Software-only SaaS (€22+/mo); no custom soil hardware",
-                "Reported Score / Note": "No single public % benchmark (223-crop library)",
+                "System": "WiseYield",
+                "Focus": "Yield forecasting & disease checks from photos",
+                "Inputs": "Soil, weather & satellite imagery",
+                "Approach": "ML forecasting & Vision AI",
+                "Oman Fit": "Software-only SaaS; no custom hardware",
+                "Score": "223-crop library",
             },
         ]
     )
     st.dataframe(comparison_df, use_container_width=True, hide_index=True)
-    st.caption(
-        "Note: Commercial platforms do not publish a single standardized accuracy percentage because performance varies by crop, climate, and soil setup. Their entries compare workflows and capabilities rather than head-to-head field trials."
-    )
