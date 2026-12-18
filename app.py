@@ -42,46 +42,75 @@ def load_pipeline(ema_span: int):
     return train_df, test_df, feature_cols, target_cols, stats, artifacts, iqr_bounds
 
 
-def generate_30_sensor_readings(seed: int = 10) -> pd.DataFrame:
+def generate_30_sensor_readings(seed: int = 10) -> tuple[pd.DataFrame, str]:
     """
     Generate realistic 30-reading sensor bursts across 6 distinct Omani soil scenarios
-    so each demo click traverses a different Decision Tree branch, with 2 injected
-    sensor glitches to demonstrate IQR filtering.
+    with realistic variation, slight time drift, and 2 to 6 randomized sensor glitches.
     """
     rng = np.random.default_rng(seed)
     n = 30
     scenarios = [
-        # 0: High pH + K deficiency -> Class 4 (Potassium Sulfate SOP)
-        {"N": 65.0, "P": 25.0, "K": 142.0, "pH": 7.70, "T": 33.5, "M": 24.0, "S": 1.75},
-        # 1: High Salinity -> Class 1 (Leaching Irrigation First)
-        {"N": 55.0, "P": 22.0, "K": 175.0, "pH": 7.40, "T": 34.0, "M": 21.0, "S": 2.75},
-        # 2: Extreme Heat + Dry Soil -> Class 2 (Split Night/Dawn Drip + Seaweed)
-        {"N": 58.0, "P": 24.0, "K": 180.0, "pH": 7.30, "T": 40.5, "M": 18.0, "S": 1.65},
-        # 3: High pH + Dual N & K deficiency -> Class 3 (Dual Acidifying N-K Blend)
-        {"N": 42.0, "P": 25.0, "K": 140.0, "pH": 7.75, "T": 32.0, "M": 25.0, "S": 1.60},
-        # 4: High pH + Phosphorus deficiency -> Class 6 (Use MAP + Chelated Fe/Zn)
-        {"N": 68.0, "P": 14.0, "K": 195.0, "pH": 7.65, "T": 31.0, "M": 27.0, "S": 1.50},
-        # 5: Balanced Soil -> Class 10 (Standard Balanced NPK Fertigation)
-        {"N": 60.0, "P": 23.0, "K": 185.0, "pH": 7.15, "T": 29.5, "M": 30.0, "S": 1.40},
+        (
+            "High pH + Potassium (K) Deficiency → Class 4 (Potassium Sulfate SOP)",
+            {"N": 65.0, "P": 25.0, "K": 140.0, "pH": 7.72, "T": 33.5, "M": 24.0, "S": 1.75},
+        ),
+        (
+            "High Salinity Stress (EC > 2.4) → Class 1 (Leaching Irrigation First)",
+            {"N": 54.0, "P": 22.0, "K": 175.0, "pH": 7.42, "T": 34.5, "M": 21.0, "S": 2.95},
+        ),
+        (
+            "Extreme Heat + Dry Soil → Class 2 (Split Night/Dawn Drip + Seaweed)",
+            {"N": 58.0, "P": 24.0, "K": 180.0, "pH": 7.28, "T": 41.2, "M": 16.5, "S": 1.65},
+        ),
+        (
+            "High pH + Dual N & K Deficiency → Class 3 (Dual Acidifying N-K Blend)",
+            {"N": 38.0, "P": 25.0, "K": 135.0, "pH": 7.78, "T": 32.0, "M": 25.5, "S": 1.55},
+        ),
+        (
+            "High pH + Phosphorus (P) Deficiency → Class 6 (MAP + Chelated Fe/Zn)",
+            {"N": 68.0, "P": 12.5, "K": 195.0, "pH": 7.66, "T": 30.8, "M": 27.0, "S": 1.48},
+        ),
+        (
+            "Balanced Soil Conditions → Class 10 (Standard Balanced NPK Fertigation)",
+            {"N": 61.0, "P": 24.0, "K": 188.0, "pH": 7.10, "T": 28.5, "M": 31.0, "S": 1.30},
+        ),
     ]
-    base = scenarios[seed % len(scenarios)]
+
+    scenario_name, base = scenarios[seed % len(scenarios)]
+    drift = np.linspace(-1.0, 1.0, n)
 
     df = pd.DataFrame(
         {
             "Reading #": range(1, n + 1),
-            "N": np.round(base["N"] + rng.normal(0, 0.8, n), 1),
-            "P": np.round(base["P"] + rng.normal(0, 0.4, n), 1),
-            "K": np.round(base["K"] + rng.normal(0, 1.5, n), 1),
-            "pH": np.round(base["pH"] + rng.normal(0, 0.04, n), 2),
-            "T": np.round(base["T"] + rng.normal(0, 0.6, n), 1),
-            "M": np.round(base["M"] + rng.normal(0, 0.5, n), 1),
-            "S": np.round(base["S"] + rng.normal(0, 0.04, n), 2),
+            "N": np.clip(np.round(base["N"] + rng.uniform(-3, 3) + rng.normal(0, 1.8, n) + drift * 1.2, 1), 5, 150),
+            "P": np.clip(np.round(base["P"] + rng.uniform(-1.5, 1.5) + rng.normal(0, 0.8, n) + drift * 0.5, 1), 2, 80),
+            "K": np.clip(np.round(base["K"] + rng.uniform(-5, 5) + rng.normal(0, 3.0, n) + drift * 2.0, 1), 40, 350),
+            "pH": np.clip(np.round(base["pH"] + rng.uniform(-0.08, 0.08) + rng.normal(0, 0.06, n), 2), 5.0, 9.5),
+            "T": np.clip(np.round(base["T"] + rng.uniform(-1.5, 1.5) + rng.normal(0, 1.1, n) + drift * 0.8, 1), 10.0, 55.0),
+            "M": np.clip(np.round(base["M"] + rng.uniform(-2.0, 2.0) + rng.normal(0, 1.2, n) - drift * 1.0, 1), 5.0, 65.0),
+            "S": np.clip(np.round(base["S"] + rng.uniform(-0.1, 0.1) + rng.normal(0, 0.07, n), 2), 0.3, 6.0),
         }
     )
-    # Inject 2 sensor glitches for IQR demonstration
-    df.loc[8, "T"] = 93.4  # Faulty temperature spike
-    df.loc[21, "M"] = 98.2  # Faulty moisture spike
-    return df
+
+    # Inject 2 to 6 randomized sensor glitches across different rows & sensors
+    num_glitches = int(rng.integers(2, 7))  # 2, 3, 4, 5, or 6
+    glitch_rows = rng.choice(range(1, n - 1), size=num_glitches, replace=False)
+
+    glitch_generators = {
+        "T": lambda: round(float(rng.uniform(75.0, 98.0)), 1),   # Faulty thermal spike
+        "M": lambda: round(float(rng.uniform(88.0, 99.5)), 1),   # Impossible moisture spike
+        "S": lambda: round(float(rng.uniform(7.5, 12.5)), 2),    # Extreme salinity spike
+        "pH": lambda: round(float(rng.choice([rng.uniform(1.5, 3.2), rng.uniform(11.0, 13.8)])), 2),
+        "N": lambda: round(float(rng.uniform(220.0, 350.0)), 1),
+        "P": lambda: round(float(rng.uniform(130.0, 220.0)), 1),
+        "K": lambda: round(float(rng.uniform(420.0, 600.0)), 1),
+    }
+
+    for row_idx in glitch_rows:
+        col = str(rng.choice(["T", "M", "S", "pH", "N", "P", "K"]))
+        df.loc[row_idx, col] = glitch_generators[col]()
+
+    return df, scenario_name
 
 
 def fetch_sensor_batch(endpoint_url: str) -> pd.DataFrame:
@@ -180,15 +209,12 @@ def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pip
     node_indicator = dt_classifier.decision_path(sample_df)
     active_path = list(node_indicator.indices[node_indicator.indptr[0] : node_indicator.indptr[1]])
 
-    # Helper to check all leaf classes reachable under a subtree
     def subtree_classes(nid):
         l_c, r_c = tree_.children_left[nid], tree_.children_right[nid]
         if l_c == r_c:
             return {int(np.argmax(tree_.value[nid][0]))}
         return subtree_classes(l_c) | subtree_classes(r_c)
 
-    # Keep ONLY active nodes where True and False lead to different decisions,
-    # plus the immediate sibling node at each meaningful split.
     effective_active_path = []
     visible_nodes = set()
 
@@ -204,7 +230,6 @@ def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pip
 
     active_set = set(effective_active_path)
 
-    # Build step-by-step text explanation matching the pruned visual tree
     path_steps = []
     for node_id in effective_active_path:
         l_c, r_c = tree_.children_left[node_id], tree_.children_right[node_id]
@@ -222,7 +247,6 @@ def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pip
         else:
             path_steps.append(f"Leaf Node {node_id}: **Final Decision Reached**")
 
-    # Compute clean non-overlapping coordinates for visible_nodes only
     positions = {}
     leaf_slot = [0]
 
@@ -247,7 +271,6 @@ def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pip
     fig, ax = plt.subplots(figsize=(fig_width, fig_height), dpi=140)
     box_w, box_h = 3.5, 1.35
 
-    # 1. Draw edges first (Green = Active Path, Black = Unchosen Sibling)
     for nid in visible_nodes:
         l_child, r_child = tree_.children_left[nid], tree_.children_right[nid]
         if l_child in visible_nodes and r_child in visible_nodes:
@@ -288,7 +311,6 @@ def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pip
                     zorder=6,
                 )
 
-    # 2. Draw node boxes
     for nid, (x, y) in positions.items():
         l_child, r_child = tree_.children_left[nid], tree_.children_right[nid]
         has_visible_children = (l_child in visible_nodes) and (r_child in visible_nodes)
@@ -393,11 +415,13 @@ for key in ["step1_done", "step2_done", "step3_done", "step4_done", "step5_done"
     if key not in st.session_state:
         st.session_state[key] = False
 
-if "sensor_buffer" not in st.session_state:
-    st.session_state.sensor_buffer = generate_30_sensor_readings(seed=10)
-
 if "sim_counter" not in st.session_state:
     st.session_state.sim_counter = 10
+
+if "sensor_buffer" not in st.session_state:
+    st.session_state.sensor_buffer, st.session_state.scenario_name = generate_30_sensor_readings(
+        seed=st.session_state.sim_counter
+    )
 
 
 # ==========================================
@@ -430,32 +454,51 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
             try:
                 batch_df = fetch_sensor_batch(sensor_url)
                 st.session_state.sensor_buffer = batch_df
+                st.session_state.scenario_name = "Live Firebase / ESP32 Telemetry"
+                st.session_state.sim_counter += 1
                 reset_step_states()
                 st.success(f"Fetched {len(batch_df)} readings from sensor endpoint!")
+                st.rerun()
             except Exception as e:
                 st.error(f"Sensor fetch error: {e}")
     else:
         if col_act1.button("🎲 Generate New 30 Readings", use_container_width=True):
             st.session_state.sim_counter += 1
-            st.session_state.sensor_buffer = generate_30_sensor_readings(
-                seed=st.session_state.sim_counter
+            st.session_state.sensor_buffer, st.session_state.scenario_name = (
+                generate_30_sensor_readings(seed=st.session_state.sim_counter)
             )
             reset_step_states()
+            st.rerun()
 
         if col_act2.button("⚠️ Inject Random Glitches", use_container_width=True):
             buf = st.session_state.sensor_buffer.copy()
-            buf.loc[5, "T"] = 95.1
-            buf.loc[18, "S"] = 11.4
+            rng_btn = np.random.default_rng()
+            num_g = int(rng_btn.integers(2, 7))
+            rows = rng_btn.choice(range(len(buf)), size=num_g, replace=False)
+            for r in rows:
+                col = str(rng_btn.choice(["T", "M", "S", "pH"]))
+                if col == "T":
+                    buf.loc[r, "T"] = round(float(rng_btn.uniform(75.0, 98.0)), 1)
+                elif col == "M":
+                    buf.loc[r, "M"] = round(float(rng_btn.uniform(88.0, 99.5)), 1)
+                elif col == "S":
+                    buf.loc[r, "S"] = round(float(rng_btn.uniform(7.5, 12.5)), 2)
+                else:
+                    buf.loc[r, "pH"] = round(float(rng_btn.uniform(11.0, 13.8)), 2)
             st.session_state.sensor_buffer = buf
+            st.session_state.sim_counter += 1
             reset_step_states()
+            st.rerun()
 
-    st.caption("Showing raw 30-reading batch received from ESP32 (scrollable & editable):")
+    st.caption(
+        f"**Active Scenario:** {st.session_state.scenario_name} — scrollable & editable:"
+    )
     edited_buffer = st.data_editor(
         st.session_state.sensor_buffer,
         use_container_width=True,
         hide_index=True,
         height=230,
-        key="raw_editor",
+        key=f"raw_editor_{st.session_state.sim_counter}",
     )
     st.session_state.sensor_buffer = edited_buffer
 
@@ -748,4 +791,16 @@ elif page == "🧪 Full Dataset Benchmarks":
     st.dataframe(pd.DataFrame(lr_rows), use_container_width=True, hide_index=True)
 
     st.subheader("3. Stage 4 Evaluation: Decision Tree Sample Path & Rules")
-    tree_fig_bench, _ = render_decision_tree_visual
+    sample_row = test_df.iloc[-1]
+    sample_sensor = {c: float(sample_row[c]) for c in SENSOR_COLS}
+    for c in SENSOR_COLS:
+        sample_sensor[f"{c}_EMA"] = float(sample_row[f"{c}_EMA"])
+    sample_pred = predict_sequential_pipeline(artifacts, sample_sensor, feature_cols)
+    tree_fig_bench, bench_steps = render_decision_tree_visual(
+        artifacts["dt_classifier"],
+        artifacts["dt_feature_cols"],
+        sample_sensor,
+        sample_pred,
+    )
+    st.pyplot(tree_fig_bench, use_container_width=True)
+    plt.close(tree_fig_bench)
