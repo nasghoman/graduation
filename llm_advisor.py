@@ -1,5 +1,8 @@
 import numpy as np
 import requests
+from rag_engine import LocalRAG
+
+_rag = LocalRAG()
 
 MARKET_GRADES = [
     ("20-20-20", (20, 20, 20)),
@@ -88,8 +91,8 @@ def generate_farmer_advice(
 ) -> tuple[str, str]:
     """
     Translates ML pipeline outputs into practical, farmer-friendly advice using
-    commercial NPK market grades (e.g., 20-20-20, 12-12-36) via Gemini API, with
-    an offline fallback if no API key is provided or the request fails.
+    commercial NPK market grades (e.g., 20-20-20, 12-12-36) and local RAG docs
+    via Gemini API, with an offline fallback if no API key is provided or the request fails.
     """
     n_g = float(pipeline_result.get("fertilizer_N_g", 0.0))
     p_g = float(pipeline_result.get("fertilizer_P_g", 0.0))
@@ -98,6 +101,21 @@ def generate_farmer_advice(
     policy = str(pipeline_result.get("final_recommendation", ""))
 
     grade_name, bag_grams = match_market_fertilizer(n_g, p_g, k_g)
+
+    rag_query = (
+        f"{policy} soil pH {sensor_readings.get('pH')} "
+        f"salinity EC {sensor_readings.get('S')} "
+        f"temperature {sensor_readings.get('T')} {grade_name}"
+    )
+    rag_hits = _rag.retrieve(rag_query, top_k=3)
+    if rag_hits:
+        rag_context = "\n\n".join(
+            f"[Source: {hit['source']}]\n{hit['text']}" for hit in rag_hits
+        )
+        sources_list = ", ".join(sorted({hit["source"] for hit in rag_hits}))
+    else:
+        rag_context = "No matching local reference documents found."
+        sources_list = ""
 
     if not api_key or not api_key.strip():
         return (
@@ -126,9 +144,12 @@ Given the following soil sensor readings and ML outputs:
 - Raw Predicted Nutrients (for reference only, DO NOT tell the farmer to weigh pure elements): N={n_g:.2f} g, P={p_g:.2f} g, K={k_g:.2f} g
 - Decision Tree Policy: {policy}
 
+Reference Knowledge Base (use these local guidelines first; do not contradict them):
+{rag_context}
+
 Write a short, direct advisory with exactly three bullet points:
 1. Immediate Action (state the exact water in L/m² and the exact grams of the commercial {grade_name} bag to dissolve—never ask the farmer to weigh raw N, P, or K separately).
-2. Why This Choice (briefly explain using pH, salinity, or temperature).
+2. Why This Choice (briefly explain using pH, salinity, or temperature, grounded in the reference knowledge base where relevant).
 3. Best Timing (morning/evening drip irrigation advice for Omani climate).
 """.strip()
 
@@ -142,7 +163,8 @@ Write a short, direct advisory with exactly three bullet points:
         resp.raise_for_status()
         data = resp.json()
         text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-        return text, "Gemini API"
+        badge = f"Gemini API + RAG ({sources_list})" if sources_list else "Gemini API"
+        return text, badge
     except Exception:
         return (
             _build_fallback_advice(sensor_readings, pipeline_result, grade_name, bag_grams, language),
