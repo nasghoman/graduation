@@ -5,6 +5,7 @@ import plotly.graph_objects as go
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
 import requests
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
 from preprocessing import (
     SENSOR_COLS,
     TARGET_COLS,
@@ -393,6 +394,53 @@ def render_decision_tree_visual(dt_classifier, dt_feature_cols, sensor_dict, pip
     return fig, path_steps
 
 
+def compute_dt_benchmark_metrics(artifacts, test_df, feature_cols):
+    """
+    Retrieve or compute Decision Tree classification metrics (Accuracy, Precision,
+    Recall, and F1-Score) on the cleaned test dataset.
+    """
+    dt_metrics = artifacts.get("dt_metrics", {})
+    acc = float(dt_metrics.get("accuracy", 0.0))
+    precision = dt_metrics.get("precision")
+    recall = dt_metrics.get("recall")
+    f1 = dt_metrics.get("f1") or dt_metrics.get("f1_score")
+
+    # Attempt direct computation from test_df if any metric is missing
+    if any(v is None for v in (precision, recall, f1)):
+        label_candidates = [
+            "recommendation",
+            "final_recommendation",
+            "action",
+            "policy",
+            "label",
+            "class",
+            "target",
+            "decision",
+        ]
+        label_col = next((c for c in label_candidates if c in test_df.columns), None)
+        if label_col is not None:
+            y_true = test_df[label_col].astype(str).tolist()
+            y_pred = []
+            for _, row in test_df.iterrows():
+                sensor_dict = {c: float(row[c]) for c in SENSOR_COLS}
+                for c in SENSOR_COLS:
+                    sensor_dict[f"{c}_EMA"] = float(row[f"{c}_EMA"])
+                pred = predict_sequential_pipeline(artifacts, sensor_dict, feature_cols)
+                y_pred.append(str(pred["final_recommendation"]))
+
+            acc = float(accuracy_score(y_true, y_pred))
+            precision = float(precision_score(y_true, y_pred, average="weighted", zero_division=0))
+            recall = float(recall_score(y_true, y_pred, average="weighted", zero_division=0))
+            f1 = float(f1_score(y_true, y_pred, average="weighted", zero_division=0))
+
+    return {
+        "accuracy": acc,
+        "precision": float(precision) if precision is not None else None,
+        "recall": float(recall) if recall is not None else None,
+        "f1": float(f1) if f1 is not None else None,
+    }
+
+
 def reset_step_states():
     for k in ["step1_done", "step2_done", "step3_done", "step4_done", "step5_done"]:
         st.session_state[k] = False
@@ -716,6 +764,10 @@ elif page == "🧪 Full Dataset Benchmarks":
     train_removed = stats["train_before"] - stats["train_after"]
     test_removed = stats["test_before"] - stats["test_after"]
 
+    overall_lr_r2_pct = artifacts["lr_metrics"]["overall_R2"] * 100
+    dt_bench = compute_dt_benchmark_metrics(artifacts, test_df, feature_cols)
+    overall_dt_acc_pct = dt_bench["accuracy"] * 100
+
     col1.metric(
         "Training Rows (Clean)",
         f"{stats['train_after']}",
@@ -730,11 +782,11 @@ elif page == "🧪 Full Dataset Benchmarks":
     )
     col3.metric(
         "Stage 3: Linear Regression R²",
-        f"{artifacts['lr_metrics']['overall_R2'] * 100:.2f}%",
+        f"{overall_lr_r2_pct:.2f}%",
     )
     col4.metric(
         "Stage 4: Decision Tree Accuracy",
-        f"{artifacts['dt_metrics']['accuracy'] * 100:.2f}%",
+        f"{overall_dt_acc_pct:.2f}%",
     )
 
     sensor_to_plot = st.selectbox(
@@ -774,7 +826,40 @@ elif page == "🧪 Full Dataset Benchmarks":
 
     st.divider()
 
+    # ------------------------------------------
+    # STAGE 3 BENCHMARK: LINEAR REGRESSION
+    # ------------------------------------------
     st.subheader("2. Stage 3 Evaluation: Linear Regression (Quantity Estimation)")
+
+    st.markdown(
+        f"**Overall Multi-Output $R^2$ Score:** **`{overall_lr_r2_pct:.2f}%`**"
+    )
+
+    st.markdown("**How Each Test Was Done:**")
+    st.markdown(
+        """
+- The model was trained on the cleaned and EMA-smoothed **`training_data.csv`** (`N = {train_n}` rows) using the soil sensor features (`N, P, K, pH, T, M, S` and their corresponding EMA values).
+- Predictions were generated on the unseen **`test_data.csv`** (`N = {test_n}` rows) after applying the same IQR filter and EMA smoothing.
+- Each predicted output ($\\hat{{y}}_i$) for Irrigation Water, Nitrogen, Phosphorus, and Potassium was compared against the actual ground-truth value ($y_i$) using three standard regression tests:
+  - **$R^2$ (Coefficient of Determination):** Measures the percentage of variance explained by the model (higher is better; 100% = exact match).
+  - **MAE (Mean Absolute Error):** Measures the average absolute difference between predicted and actual demand in the output's unit (L/m² or g/m²).
+  - **MSE (Mean Squared Error):** Squares each error before averaging, heavily penalizing large prediction errors.
+""".format(
+            train_n=stats["train_after"], test_n=stats["test_after"]
+        )
+    )
+
+    eq_c1, eq_c2, eq_c3 = st.columns(3)
+    with eq_c1:
+        st.markdown("**R² Score Equation**")
+        st.latex(r"R^2 = 1 - \frac{\sum_{i=1}^{n}(y_i - \hat{y}_i)^2}{\sum_{i=1}^{n}(y_i - \bar{y})^2}")
+    with eq_c2:
+        st.markdown("**MAE Equation**")
+        st.latex(r"\text{MAE} = \frac{1}{n}\sum_{i=1}^{n}|y_i - \hat{y}_i|")
+    with eq_c3:
+        st.markdown("**MSE Equation**")
+        st.latex(r"\text{MSE} = \frac{1}{n}\sum_{i=1}^{n}(y_i - \hat{y}_i)^2")
+
     target_labels = {
         "irrigation_liters": "Irrigation Water (Liters / m²)",
         "fertilizer_N_g": "Nitrogen Fertilizer N (g / m²)",
@@ -788,14 +873,87 @@ elif page == "🧪 Full Dataset Benchmarks":
         lr_rows.append(
             {
                 "Target Output": t_label,
-                "R² Score": m["R2"],
-                "MAE (Mean Absolute Error)": m["MAE"],
-                "MSE (Mean Squared Error)": m["MSE"],
+                "R² Score": f"{m['R2']:.4f}",
+                "R² Percentage (%)": f"{m['R2'] * 100:.2f}%",
+                "MAE (Mean Absolute Error)": f"{m['MAE']:.4f}",
+                "MSE (Mean Squared Error)": f"{m['MSE']:.4f}",
             }
         )
     st.dataframe(pd.DataFrame(lr_rows), use_container_width=True, hide_index=True)
 
-    st.subheader("3. Stage 4 Evaluation: Decision Tree Sample Path & Rules")
+    st.divider()
+
+    # ------------------------------------------
+    # STAGE 4 BENCHMARK: DECISION TREE
+    # ------------------------------------------
+    st.subheader("3. Stage 4 Evaluation: Decision Tree (Classification Tests & Sample Path)")
+
+    st.markdown(
+        f"**Total Classification Accuracy:** **`{overall_dt_acc_pct:.2f}%`**"
+    )
+
+    st.markdown("**How Each Test Was Done:**")
+    st.markdown(
+        """
+- Each cleaned row in **`test_data.csv`** (`N = {test_n}` rows) was passed through the full sequential pipeline (Stage 3 Linear Regression outputs combined with `pH`, `S`, `T`, `M`).
+- The predicted agronomic recommendation class was compared against the ground-truth label using four standard classification metrics:
+  - **Accuracy:** Total percentage of correctly classified soil recommendations out of all test rows.
+  - **Precision:** Out of all times the tree predicted a class, the percentage that was actually correct.
+  - **Recall:** Out of all actual instances of a class, the percentage the tree correctly identified.
+  - **F1-Score:** The harmonic mean of Precision and Recall, balancing false positives and false negatives.
+""".format(
+            test_n=stats["test_after"]
+        )
+    )
+
+    dt_eq1, dt_eq2, dt_eq3, dt_eq4 = st.columns(4)
+    with dt_eq1:
+        st.markdown("**Accuracy**")
+        st.latex(r"\text{Acc} = \frac{TP + TN}{TP + TN + FP + FN}")
+    with dt_eq2:
+        st.markdown("**Precision**")
+        st.latex(r"\text{Prec} = \frac{TP}{TP + FP}")
+    with dt_eq3:
+        st.markdown("**Recall**")
+        st.latex(r"\text{Rec} = \frac{TP}{TP + FN}")
+    with dt_eq4:
+        st.markdown("**F1-Score**")
+        st.latex(r"F_1 = 2 \cdot \frac{\text{Prec} \cdot \text{Rec}}{\text{Prec} + \text{Rec}}")
+
+    dt_rows = [
+        {
+            "Metric": "Overall Accuracy (Total %)",
+            "Score": f"{dt_bench['accuracy']:.4f}",
+            "Percentage (%)": f"{dt_bench['accuracy'] * 100:.2f}%",
+        }
+    ]
+    if dt_bench["precision"] is not None:
+        dt_rows.append(
+            {
+                "Metric": "Weighted Precision",
+                "Score": f"{dt_bench['precision']:.4f}",
+                "Percentage (%)": f"{dt_bench['precision'] * 100:.2f}%",
+            }
+        )
+    if dt_bench["recall"] is not None:
+        dt_rows.append(
+            {
+                "Metric": "Weighted Recall",
+                "Score": f"{dt_bench['recall']:.4f}",
+                "Percentage (%)": f"{dt_bench['recall'] * 100:.2f}%",
+            }
+        )
+    if dt_bench["f1"] is not None:
+        dt_rows.append(
+            {
+                "Metric": "Weighted F1-Score",
+                "Score": f"{dt_bench['f1']:.4f}",
+                "Percentage (%)": f"{dt_bench['f1'] * 100:.2f}%",
+            }
+        )
+    st.dataframe(pd.DataFrame(dt_rows), use_container_width=True, hide_index=True)
+
+    st.markdown("**Sample Decision Tree Path (Last Row of `test_data.csv`):**")
     sample_row = test_df.iloc[-1]
     sample_sensor = {c: float(sample_row[c]) for c in SENSOR_COLS}
     for c in SENSOR_COLS:
