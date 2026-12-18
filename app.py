@@ -822,7 +822,8 @@ elif page == "🧪 Full Dataset Benchmarks":
     # 4 Interactive Linear Regression Graphs (X = Measured Value, Y = Needed Amount)
     st.markdown("#### 📈 Linear Regression Graphs (Click Legend Items to Show Test Samples & Best-Fit Line)")
     st.caption(
-        "By default only **Training Samples** are shown. Click **Test Samples** or **Best-Fit Line** in each graph's legend to display them."
+        "By default only **Training Samples** are shown. Click **Test Samples** or **Best-Fit Line** in each graph's legend to display them. "
+        "Each chart is a 2D projection of the **multivariate** Linear Regression model, which uses all 7 sensors and their EMA values."
     )
 
     x_sensor_map = {
@@ -843,6 +844,8 @@ elif page == "🧪 Full Dataset Benchmarks":
     y_test_pred_all = np.maximum(0.0, artifacts["lr_model"].predict(test_df[feature_cols]))
     y_test_pred_df = pd.DataFrame(y_test_pred_all, columns=target_cols, index=test_df.index)
 
+    lr_coefs = artifacts["lr_model"].coef_
+
     for row_idx in range(0, len(target_keys), 2):
         g_col1, g_col2 = st.columns(2)
         for col_widget, t_key in zip([g_col1, g_col2], target_keys[row_idx : row_idx + 2]):
@@ -853,8 +856,8 @@ elif page == "🧪 Full Dataset Benchmarks":
             y_train_needed = train_df[t_key].astype(float).values
 
             x_test_val = test_df[x_col].astype(float).values
-            y_test_actual = test_df[t_key].astype(float).values  # Real ground-truth values for blue dots
-            y_test_pred = y_test_pred_df[t_key].astype(float).values  # Predictions for red best-fit line
+            y_test_actual = test_df[t_key].astype(float).values
+            y_test_pred = y_test_pred_df[t_key].astype(float).values
             r2_pct = artifacts["lr_metrics"]["per_target"][t_key]["R2"] * 100
 
             slope, intercept = np.polyfit(x_test_val, y_test_pred, 1)
@@ -903,6 +906,19 @@ elif page == "🧪 Full Dataset Benchmarks":
                 legend=dict(orientation="h", yanchor="bottom", y=-0.38, xanchor="center", x=0.5),
             )
             col_widget.plotly_chart(fig_lr, use_container_width=True)
+
+            # Show multivariate clarification + top 3 learned feature weights
+            t_idx = target_cols.index(t_key)
+            weights = sorted(
+                zip(feature_cols, lr_coefs[t_idx]),
+                key=lambda item: abs(item[1]),
+                reverse=True,
+            )[:3]
+            weights_str = ", ".join([f"`{name}`: {w:+.3f}" for name, w in weights])
+            col_widget.caption(
+                f"2D marginal trend line of the multivariate model (all {len(feature_cols)} features). "
+                f"**Top weights:** {weights_str}"
+            )
 
     st.divider()
 
