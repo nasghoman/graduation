@@ -28,6 +28,20 @@ st.caption(
     "Interactive Step-by-Step AI Pipeline: 30-Reading Sensor Batch ➔ IQR ➔ EMA ➔ Linear Regression ➔ Decision Tree ➔ LLM"
 )
 
+SENSOR_UNITS = {
+    "N": "mg/kg",
+    "P": "mg/kg",
+    "K": "mg/kg",
+    "pH": "pH",
+    "T": "°C",
+    "M": "%",
+    "S": "dS/m",
+}
+
+SENSOR_DISPLAY_LABELS = {
+    col: f"{col} ({unit})" for col, unit in SENSOR_UNITS.items()
+}
+
 
 @st.cache_resource
 def load_pipeline(ema_span: int):
@@ -499,6 +513,10 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
         hide_index=True,
         height=230,
         key=f"raw_editor_{st.session_state.sim_counter}",
+        column_config={
+            col: st.column_config.NumberColumn(SENSOR_DISPLAY_LABELS[col])
+            for col in SENSOR_COLS
+        },
     )
     st.session_state.sensor_buffer = edited_buffer
 
@@ -531,10 +549,27 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
         st.markdown(
             "**IQR Inspection Table (Anomalous Values Highlighted in Red with Removal Reason):**"
         )
-        st.dataframe(styled_iqr_table, use_container_width=True, hide_index=True, height=300)
+
+        iqr_col_config = {
+            col: st.column_config.NumberColumn(SENSOR_DISPLAY_LABELS[col], format="%.2f")
+            for col in SENSOR_COLS
+        }
+
+        st.dataframe(
+            styled_iqr_table,
+            use_container_width=True,
+            hide_index=True,
+            height=300,
+            column_config=iqr_col_config,
+        )
 
         with st.expander(f"View Final Cleaned Dataset ({len(clean_df)} Valid Rows Passed to Stage 2)"):
-            st.dataframe(clean_df, use_container_width=True, hide_index=True)
+            st.dataframe(
+                clean_df,
+                use_container_width=True,
+                hide_index=True,
+                column_config=iqr_col_config,
+            )
     else:
         st.info(
             "Click **Run Stage 1: Execute IQR Filter** above to highlight anomalous readings in red and remove them."
@@ -561,49 +596,18 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
         latest_row = ema_df.iloc[-1]
         st.session_state.latest_ema_row = latest_row
 
-        col_tbl, col_plt = st.columns([1, 1.4])
-        with col_tbl:
-            ema_summary = pd.DataFrame(
-                {
-                    "Sensor": SENSOR_COLS,
-                    "Latest Clean": [round(float(latest_row[c]), 2) for c in SENSOR_COLS],
-                    f"EMA (span={ema_span})": [
-                        round(float(latest_row[f"{c}_EMA"]), 2) for c in SENSOR_COLS
-                    ],
-                }
-            )
-            st.markdown("**Stabilized Output (Fed to Stage 3):**")
-            st.dataframe(ema_summary, use_container_width=True, hide_index=True)
-
-        with col_plt:
-            fig_live = go.Figure()
-            fig_live.add_trace(
-                go.Scatter(
-                    x=ema_df["Reading #"],
-                    y=ema_df["K"],
-                    mode="lines+markers",
-                    name="Clean K (mg/kg)",
-                    line=dict(color="#94a3b8", width=1.5),
-                    marker=dict(size=5),
-                )
-            )
-            fig_live.add_trace(
-                go.Scatter(
-                    x=ema_df["Reading #"],
-                    y=ema_df["K_EMA"],
-                    mode="lines",
-                    name="EMA Smoothed K",
-                    line=dict(color="#16a34a", width=3),
-                )
-            )
-            fig_live.update_layout(
-                title=f"EMA Signal Stabilization Across {len(ema_df)} Readings (Potassium K)",
-                xaxis_title="Reading #",
-                yaxis_title="K (mg/kg)",
-                height=310,
-                margin=dict(l=15, r=15, t=40, b=15),
-            )
-            st.plotly_chart(fig_live, use_container_width=True)
+        ema_summary = pd.DataFrame(
+            {
+                "Sensor": SENSOR_COLS,
+                "Unit": [SENSOR_UNITS[c] for c in SENSOR_COLS],
+                "Latest Clean": [round(float(latest_row[c]), 2) for c in SENSOR_COLS],
+                f"EMA (span={ema_span})": [
+                    round(float(latest_row[f"{c}_EMA"]), 2) for c in SENSOR_COLS
+                ],
+            }
+        )
+        st.markdown("**Stabilized Output (Fed to Stage 3):**")
+        st.dataframe(ema_summary, use_container_width=True, hide_index=True)
     else:
         st.info("Complete Stage 1 first, then click **Run Stage 2: Execute EMA Smoothing**.")
 
@@ -630,11 +634,12 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
         st.session_state.pipeline_pred = pipeline_pred
         st.session_state.final_sensor_dict = sensor_dict
 
+        st.caption("Estimated resource demand per square meter (m²):")
         o1, o2, o3, o4 = st.columns(4)
-        o1.metric("💧 Irrigation Water", f"{pipeline_pred['irrigation_liters']} L")
-        o2.metric("🌿 Nitrogen Demand (N)", f"{pipeline_pred['fertilizer_N_g']} g")
-        o3.metric("🧪 Phosphorus Demand (P)", f"{pipeline_pred['fertilizer_P_g']} g")
-        o4.metric("⚡ Potassium Demand (K)", f"{pipeline_pred['fertilizer_K_g']} g")
+        o1.metric("💧 Irrigation Water / m²", f"{pipeline_pred['irrigation_liters']} L/m²")
+        o2.metric("🌿 Nitrogen Demand (N) / m²", f"{pipeline_pred['fertilizer_N_g']} g/m²")
+        o3.metric("🧪 Phosphorus Demand (P) / m²", f"{pipeline_pred['fertilizer_P_g']} g/m²")
+        o4.metric("⚡ Potassium Demand (K) / m²", f"{pipeline_pred['fertilizer_K_g']} g/m²")
     else:
         st.info("Complete Stage 2 first, then click **Run Stage 3: Execute Linear Regression**.")
 
@@ -744,7 +749,7 @@ elif page == "🧪 Full Dataset Benchmarks":
             x=test_df["timestamp"],
             y=test_df[sensor_to_plot],
             mode="lines+markers",
-            name=f"Clean Reading ({sensor_to_plot})",
+            name=f"Clean Reading ({SENSOR_DISPLAY_LABELS[sensor_to_plot]})",
             line=dict(color="#94a3b8", width=1.5),
             marker=dict(size=4),
         )
@@ -759,9 +764,9 @@ elif page == "🧪 Full Dataset Benchmarks":
         )
     )
     fig.update_layout(
-        title=f"IQR-Cleaned Signal vs. EMA Trend ({sensor_to_plot})",
+        title=f"IQR-Cleaned Signal vs. EMA Trend ({SENSOR_DISPLAY_LABELS[sensor_to_plot]})",
         xaxis_title="Timestamp (2026)",
-        yaxis_title=sensor_to_plot,
+        yaxis_title=SENSOR_DISPLAY_LABELS[sensor_to_plot],
         height=350,
         margin=dict(l=20, r=20, t=45, b=20),
     )
@@ -771,10 +776,10 @@ elif page == "🧪 Full Dataset Benchmarks":
 
     st.subheader("2. Stage 3 Evaluation: Linear Regression (Quantity Estimation)")
     target_labels = {
-        "irrigation_liters": "Irrigation Water (Liters)",
-        "fertilizer_N_g": "Nitrogen Fertilizer N (g)",
-        "fertilizer_P_g": "Phosphorus Fertilizer P (g)",
-        "fertilizer_K_g": "Potassium Fertilizer K (g)",
+        "irrigation_liters": "Irrigation Water (Liters / m²)",
+        "fertilizer_N_g": "Nitrogen Fertilizer N (g / m²)",
+        "fertilizer_P_g": "Phosphorus Fertilizer P (g / m²)",
+        "fertilizer_K_g": "Potassium Fertilizer K (g / m²)",
     }
 
     lr_rows = []
