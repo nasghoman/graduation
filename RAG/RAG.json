@@ -1,0 +1,84 @@
+{
+  "soil_nutrients_oman": {
+    "macronutrients": [
+      {
+        "element": "النيتروجين الكلي (N)",
+        "concentration_range_mg_kg": "200 - 800",
+        "general_description": "منخفض غالباً"
+      },
+      {
+        "element": "الفوسفور الجاهز (P-Olsen)",
+        "concentration_range_mg_kg": "3 - 15",
+        "general_description": "منخفض إلى متوسط"
+      },
+      {
+        "element": "البوتاسيوم المتاح (K)",
+        "concentration_range_mg_kg": "80 - 300",
+        "general_description": "متوسط غالباً"
+      },
+      {
+        "element": "الكالسيوم المتبادل (Ca)",
+        "concentration_range_mg_kg": "2000 - 8000",
+        "general_description": "مرتفع"
+      },
+      {
+        "element": "المغنيسيوم المتبادل (Mg)",
+        "concentration_range_mg_kg": "200 - 1200",
+        "general_description": "منخفض إلى متوسط"
+      },
+      {
+        "element": "الكبريت (S)",
+        "concentration_range_mg_kg": "20 - 200",
+        "general_description": "يتأثر بالملوحة"
+      }
+    ],
+    "micronutrients": [
+      {
+        "element": "الزنك (Zn)",
+        "concentration_range_mg_kg": "0.3 - 2.0",
+        "general_description": "منخفض غالباً"
+      },
+      {
+        "element": "الحديد (Fe)",
+        "concentration_range_mg_kg": "2 - 20",
+        "general_description": "يتأثر بالقلوية"
+      },
+      {
+        "element": "المنغنيز (Mn)",
+        "concentration_range_mg_kg": "2 - 30",
+        "general_description": "متفاوت"
+      },
+      {
+        "element": "النحاس (Cu)",
+        "concentration_range_mg_kg": "0.2 - 3",
+        "general_description": "ضمن الحدود الطبيعية غالباً"
+      },
+      {
+        "element": "البورون (B)",
+        "concentration_range_mg_kg": "0.2 - 1.5",
+        "general_description": "قد يكون مرتفعاً بالترب المالحة"
+      }
+    ],
+    "general_characteristics": [
+      {
+        "property": "تفاعل التربة pH",
+        "value": "7.5 - 8.5",
+        "description": "قلوية"
+      },
+      {
+        "property": "كربونات الكالسيوم (CaCO3)",
+        "value": "10 - 40%"
+      },
+      {
+        "property": "المادة العضوية",
+        "value": "0.2 - 1.5%"
+      },
+      {
+        "property": "ملوحة التربة (EC)",
+        "value": "0.5 إلى أكثر من 8 dS/m",
+        "description": "حسب الموقع"
+      }
+    ]
+  },
+  "soil_history": {}
+}
