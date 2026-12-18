@@ -1,113 +1,150 @@
-import os
-import time
-from google import genai
+import numpy as np
+import requests
 
-MODELS_TO_TRY = [
-    "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
+MARKET_GRADES = [
+    ("20-20-20", (20, 20, 20)),
+    ("19-19-19", (19, 19, 19)),
+    ("12-12-36", (12, 12, 36)),
+    ("15-5-30", (15, 5, 30)),
+    ("10-52-10", (10, 52, 10)),
+    ("15-30-15", (15, 30, 15)),
+    ("30-10-10", (30, 10, 10)),
+    ("20-10-20", (20, 10, 20)),
 ]
+
+
+def match_market_fertilizer(n_g: float, p_g: float, k_g: float) -> tuple[str, float]:
+    """
+    Matches predicted N, P, K gram demands to the closest commercial water-soluble
+    NPK bag grade and calculates how many grams of that bag to dissolve per m².
+    """
+    total = float(n_g) + float(p_g) + float(k_g)
+    if total <= 0.1:
+        return "None (water only)", 0.0
+
+    target_ratio = np.array([n_g / total, p_g / total, k_g / total])
+
+    best_name, best_npk, best_dist = "20-20-20", (20, 20, 20), float("inf")
+    for name, npk in MARKET_GRADES:
+        s = sum(npk)
+        grade_ratio = np.array([npk[0] / s, npk[1] / s, npk[2] / s])
+        dist = float(np.linalg.norm(target_ratio - grade_ratio))
+        if dist < best_dist:
+            best_dist, best_name, best_npk = dist, name, npk
+
+    active_fraction = sum(best_npk) / 100.0
+    grams_to_dissolve = round(total / active_fraction, 1)
+    return f"NPK {best_name}", grams_to_dissolve
+
+
+def _build_fallback_advice(
+    sensor_readings: dict,
+    pipeline_result: dict,
+    grade_name: str,
+    bag_grams: float,
+    language: str,
+) -> str:
+    water = float(pipeline_result.get("irrigation_liters", 0.0))
+    policy = str(pipeline_result.get("final_recommendation", ""))
+    ph = float(sensor_readings.get("pH", 7.0))
+    ec = float(sensor_readings.get("S", 1.5))
+    temp = float(sensor_readings.get("T", 30.0))
+
+    if language == "Arabic":
+        fert_line = (
+            f"مع إذابة **{bag_grams} جم** من السماد التجاري **{grade_name}** لكل متر مربع"
+            if bag_grams > 0
+            else "بدون إضافة سماد في هذه الدفعة (ري بالماء فقط)"
+        )
+        return (
+            f"🌱 **توصية نسغ لمزرعتك:**\n\n"
+            f"- **الإجراء الفوري:** أضف **{water:.2f} لتر/م²** من مياه الري عبر شبكة التنقيط، {fert_line}. "
+            f"(السياسة المقترحة: {policy})\n"
+            f"- **سبب الاختيار:** درجة الحموضة الحالية (**{ph:.2f}**) والملوحة (**{ec:.2f} dS/m**) ودرجة الحرارة (**{temp:.1f}°C**) "
+            f"تحدد هذا التوازن لضمان امتصاص الجذور بأمان دون زيادة ملوحة التربة.\n"
+            f"- **أفضل وقت للتنفيذ:** شغّل نظام الري في الصباح الباكر قبل شروق الشمس أو بعد الغروب لتقليل التبخر ورفع كفاءة الامتصاص."
+        )
+
+    fert_line = (
+        f"dissolving **{bag_grams} g of commercial {grade_name}** water-soluble fertilizer per m²"
+        if bag_grams > 0
+        else "with plain water only (no fertilizer needed in this cycle)"
+    )
+    return (
+        f"🌱 **Nasgh Advisory for Your Farm:**\n\n"
+        f"- **Immediate Action:** Apply **{water:.2f} L/m²** of irrigation water through your drip system, {fert_line}. "
+        f"(Policy: {policy})\n"
+        f"- **Why This Choice:** With soil pH at **{ph:.2f}**, salinity at **{ec:.2f} dS/m**, and temperature at **{temp:.1f}°C**, "
+        f"matching your tank mix to a standard market grade keeps feeding practical while protecting the root zone from salt buildup.\n"
+        f"- **Best Timing:** Run your drip irrigation early in the morning before sunrise or just after sunset to minimize evaporation under Omani heat."
+    )
 
 
 def generate_farmer_advice(
     sensor_readings: dict,
     pipeline_result: dict,
     api_key: str = "",
-    language: str = "English"
+    language: str = "English",
 ) -> tuple[str, str]:
     """
-    المرحلة الأخيرة في خط معالجة مشروع نسغ:
-    تستلم مخرجات Linear Regression و Decision Tree وتحولها عبر LLM
-    إلى توجيه زراعي واضح وسهل الفهم ومخصص للبيئة العُمانية.
+    Translates ML pipeline outputs into practical, farmer-friendly advice using
+    commercial NPK market grades (e.g., 20-20-20, 12-12-36) via Gemini API, with
+    an offline fallback if no API key is provided or the request fails.
     """
-    resolved_key = api_key.strip() or os.getenv("GEMINI_API_KEY", "").strip()
+    n_g = float(pipeline_result.get("fertilizer_N_g", 0.0))
+    p_g = float(pipeline_result.get("fertilizer_P_g", 0.0))
+    k_g = float(pipeline_result.get("fertilizer_K_g", 0.0))
+    water_l = float(pipeline_result.get("irrigation_liters", 0.0))
+    policy = str(pipeline_result.get("final_recommendation", ""))
+
+    grade_name, bag_grams = match_market_fertilizer(n_g, p_g, k_g)
+
+    if not api_key or not api_key.strip():
+        return (
+            _build_fallback_advice(sensor_readings, pipeline_result, grade_name, bag_grams, language),
+            "Offline Advisor",
+        )
+
+    lang_instruction = (
+        "Respond strictly in clear, practical Arabic suitable for a farmer in Oman."
+        if language == "Arabic"
+        else "Respond in clear, concise, practical English suitable for a farmer in Oman."
+    )
 
     prompt = f"""
-You are the smart agricultural advisor for 'Nasgh' (نسغ), an IoT precision agriculture system tailored for Omani farms.
-Translate the technical ML pipeline outputs below into a clear, practical, and easy-to-follow field instruction for the farmer.
+You are Nasgh, a practical agronomic advisor for farms in Oman.
+{lang_instruction}
 
-### Soil Sensor Readings:
-- Nitrogen (N): {sensor_readings['N']} mg/kg
-- Phosphorus (P): {sensor_readings['P']} mg/kg
-- Potassium (K): {sensor_readings['K']} mg/kg
-- Soil pH: {sensor_readings['pH']}
-- Soil Temperature (T): {sensor_readings['T']} °C
-- Soil Moisture (M): {sensor_readings['M']} %
-- Soil Salinity (S): {sensor_readings['S']} dS/m
+Given the following soil sensor readings and ML outputs:
+- pH: {sensor_readings.get("pH")}
+- Salinity (EC): {sensor_readings.get("S")} dS/m
+- Temperature: {sensor_readings.get("T")} °C
+- Soil Moisture: {sensor_readings.get("M")} %
+- Predicted Irrigation Water Needed: {water_l:.2f} L/m²
+- Matched Commercial Market Fertilizer Bag: {grade_name}
+- Exact Bag Weight to Dissolve per m²: {bag_grams} g/m²
+- Raw Predicted Nutrients (for reference only, DO NOT tell the farmer to weigh pure elements): N={n_g:.2f} g, P={p_g:.2f} g, K={k_g:.2f} g
+- Decision Tree Policy: {policy}
 
-### Stage 1 Output (Linear Regression — Exact Quantities):
-- Irrigation Water Required: {pipeline_result['irrigation_liters']} Liters
-- Nitrogen Demand (N): {pipeline_result['fertilizer_N_g']} g
-- Phosphorus Demand (P): {pipeline_result['fertilizer_P_g']} g
-- Potassium Demand (K): {pipeline_result['fertilizer_K_g']} g
+Write a short, direct advisory with exactly three bullet points:
+1. Immediate Action (state the exact water in L/m² and the exact grams of the commercial {grade_name} bag to dissolve—never ask the farmer to weigh raw N, P, or K separately).
+2. Why This Choice (briefly explain using pH, salinity, or temperature).
+3. Best Timing (morning/evening drip irrigation advice for Omani climate).
+""".strip()
 
-### Stage 2 Output (Decision Tree — Agronomic Rule & Safe Alternative):
-- Policy Decision: {pipeline_result['final_recommendation']}
-
-### Instructions:
-1. Write the response strictly in {language}.
-2. Keep it concise, structured in 3 short bullet points:
-  - **Immediate Action:** Exact water and safe fertilizer type/amount to apply now.
-  - **Why This Choice:** Simple explanation linking soil pH/salinity to the Decision Tree's safe alternative (no technical ML jargon).
-  - **Best Timing:** Practical tip suited for Omani weather (e.g., early morning or post-sunset drip application).
-"""
-
-    if resolved_key:
-        client = genai.Client(api_key=resolved_key)
-        last_error = None
-
-        for model_name in MODELS_TO_TRY:
-            for attempt in range(2):
-                try:
-                    response = client.models.generate_content(
-                        model=model_name,
-                        contents=prompt,
-                    )
-                    return response.text, f"Gemini LLM (Live API — {model_name})"
-                except Exception as e:
-                    last_error = e
-                    error_text = str(e)
-                    if "503" in error_text or "UNAVAILABLE" in error_text:
-                        time.sleep(1.5)
-                        continue
-                    break  # Move to next model on non-503 errors
-
-        fallback = _build_local_fallback(sensor_readings, pipeline_result, language)
-        return (
-            f"{fallback}\n\n*(Note: Live LLM fallback triggered due to API error: {last_error})*",
-            "Local Template Fallback",
+    try:
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"gemini-2.0-flash:generateContent?key={api_key.strip()}"
         )
-
-    return (
-        _build_local_fallback(sensor_readings, pipeline_result, language),
-        "Local Template (Add Gemini API Key in Sidebar for Live LLM)",
-    )
-
-
-def _build_local_fallback(
-    sensor_readings: dict, pipeline_result: dict, language: str
-) -> str:
-    """
-    صياغة بديلة محلية فورية تعمل بدون إنترنت أو مفتاح API أثناء الاختبار.
-    """
-    irr = pipeline_result["irrigation_liters"]
-    n_g = pipeline_result["fertilizer_N_g"]
-    p_g = pipeline_result["fertilizer_P_g"]
-    k_g = pipeline_result["fertilizer_K_g"]
-    action = pipeline_result["final_recommendation"]
-    ph = sensor_readings["pH"]
-    sal = sensor_readings["S"]
-
-    if language == "Arabic":
+        payload = {"contents": [{"parts": [{"text": prompt}]}]}
+        resp = requests.post(url, json=payload, timeout=15)
+        resp.raise_for_status()
+        data = resp.json()
+        text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+        return text, "Gemini API"
+    except Exception:
         return (
-            f"* **الإجراء الفوري:** ابدأ بري المحصول بمقدار **{irr} لتر** من المياه، وطبق التوصية السمادية الآمنة: **{action}** "
-            f"(بكميات تقديرية: N={n_g} جم، P={p_g} جم، K={k_g} جم).\n"
-            f"* **سبب الاختيار:** درجة حموضة التربة الحالية (**pH {ph}**) والملوحة (**{sal} dS/m**) تتطلب اختيار هذا النوع من السماد تحديداً لضمان امتصاص الجذور للعناصر دون رفع قلوية أو ملوحة التربة.\n"
-            f"* **أفضل وقت للتطبيق:** يُنصح بالري والتسميد في الصباح الباكر أو بعد غروب الشمس لتقليل التبخر في الأجواء العُمانية."
+            _build_fallback_advice(sensor_readings, pipeline_result, grade_name, bag_grams, language),
+            "Offline Advisor (Fallback)",
         )
-
-    return (
-        f"* **Immediate Action:** Irrigate with **{irr} L** of water and apply **{action}** "
-        f"(calculated nutrient demand: N = {n_g}g, P = {p_g}g, K = {k_g}g).\n"
-        f"* **Why This Choice:** With your soil at **pH {ph}** and salinity **{sal} dS/m**, this specific fertilizer formulation prevents nutrient lockout and protects roots from salt stress.\n"
-        f"* **Best Timing:** Apply via drip irrigation early in the morning or after sunset to minimize evaporation losses."
-    )
