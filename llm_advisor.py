@@ -1,5 +1,11 @@
 import os
+import time
 from google import genai
+
+MODELS_TO_TRY = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+]
 
 
 def generate_farmer_advice(
@@ -40,37 +46,56 @@ Translate the technical ML pipeline outputs below into a clear, practical, and e
 ### Instructions:
 1. Write the response strictly in {language}.
 2. Keep it concise, structured in 3 short bullet points:
-   - **Immediate Action:** Exact water and safe fertilizer type/amount to apply now.
-   - **Why This Choice:** Simple explanation linking soil pH/salinity to the Decision Tree's safe alternative (no technical ML jargon).
-   - **Best Timing:** Practical tip suited for Omani weather (e.g., early morning or post-sunset drip application).
+  - **Immediate Action:** Exact water and safe fertilizer type/amount to apply now.
+  - **Why This Choice:** Simple explanation linking soil pH/salinity to the Decision Tree's safe alternative (no technical ML jargon).
+  - **Best Timing:** Practical tip suited for Omani weather (e.g., early morning or post-sunset drip application).
 """
 
     if resolved_key:
-        try:
-            client = genai.Client(api_key=resolved_key)
-            response = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt,
-            )
-            return response.text, "Gemini LLM (Live API)"
-        except Exception as e:
-            fallback = _build_local_fallback(sensor_readings, pipeline_result, language)
-            return f"{fallback}\n\n*(Note: Live LLM fallback triggered due to API error: {e})*", "Local Template Fallback"
+        client = genai.Client(api_key=resolved_key)
+        last_error = None
 
-    return _build_local_fallback(sensor_readings, pipeline_result, language), "Local Template (Add Gemini API Key in Sidebar for Live LLM)"
+        for model_name in MODELS_TO_TRY:
+            for attempt in range(2):
+                try:
+                    response = client.models.generate_content(
+                        model=model_name,
+                        contents=prompt,
+                    )
+                    return response.text, f"Gemini LLM (Live API — {model_name})"
+                except Exception as e:
+                    last_error = e
+                    error_text = str(e)
+                    if "503" in error_text or "UNAVAILABLE" in error_text:
+                        time.sleep(1.5)
+                        continue
+                    break  # Move to next model on non-503 errors
+
+        fallback = _build_local_fallback(sensor_readings, pipeline_result, language)
+        return (
+            f"{fallback}\n\n*(Note: Live LLM fallback triggered due to API error: {last_error})*",
+            "Local Template Fallback",
+        )
+
+    return (
+        _build_local_fallback(sensor_readings, pipeline_result, language),
+        "Local Template (Add Gemini API Key in Sidebar for Live LLM)",
+    )
 
 
-def _build_local_fallback(sensor_readings: dict, pipeline_result: dict, language: str) -> str:
+def _build_local_fallback(
+    sensor_readings: dict, pipeline_result: dict, language: str
+) -> str:
     """
     صياغة بديلة محلية فورية تعمل بدون إنترنت أو مفتاح API أثناء الاختبار.
     """
-    irr = pipeline_result['irrigation_liters']
-    n_g = pipeline_result['fertilizer_N_g']
-    p_g = pipeline_result['fertilizer_P_g']
-    k_g = pipeline_result['fertilizer_K_g']
-    action = pipeline_result['final_recommendation']
-    ph = sensor_readings['pH']
-    sal = sensor_readings['S']
+    irr = pipeline_result["irrigation_liters"]
+    n_g = pipeline_result["fertilizer_N_g"]
+    p_g = pipeline_result["fertilizer_P_g"]
+    k_g = pipeline_result["fertilizer_K_g"]
+    action = pipeline_result["final_recommendation"]
+    ph = sensor_readings["pH"]
+    sal = sensor_readings["S"]
 
     if language == "Arabic":
         return (
