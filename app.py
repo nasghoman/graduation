@@ -722,35 +722,10 @@ if page == "🎛️ Interactive Pipeline Walkthrough":
 elif page == "🧪 Full Dataset Benchmarks":
     st.subheader("1. Outlier Filtering (IQR) & Signal Smoothing (EMA) on Datasets")
 
-    col1, col2, col3, col4 = st.columns(4)
-    train_removed = stats["train_before"] - stats["train_after"]
-    test_removed = stats["test_before"] - stats["test_after"]
-
     overall_lr_r2_pct = artifacts["lr_metrics"]["overall_R2"] * 100
     dt_bench = compute_dt_benchmark_metrics(artifacts, test_df, feature_cols)
     overall_dt_acc_pct = dt_bench["accuracy"] * 100
     total_system_pct = (overall_lr_r2_pct + overall_dt_acc_pct) / 2.0
-
-    col1.metric(
-        "Training Rows (Clean)",
-        f"{stats['train_after']}",
-        f"-{train_removed} outliers",
-        delta_color="inverse",
-    )
-    col2.metric(
-        "Testing Rows (Clean)",
-        f"{stats['test_after']}",
-        f"-{test_removed} outliers",
-        delta_color="inverse",
-    )
-    col3.metric(
-        "Stage 3: Linear Regression R²",
-        f"{overall_lr_r2_pct:.2f}%",
-    )
-    col4.metric(
-        "Stage 4: Decision Tree Accuracy",
-        f"{overall_dt_acc_pct:.2f}%",
-    )
 
     sensor_to_plot = st.selectbox(
         "Select Sensor to Inspect EMA Signal Smoothing (on test_data.csv):",
@@ -844,49 +819,68 @@ elif page == "🧪 Full Dataset Benchmarks":
         )
     st.dataframe(pd.DataFrame(lr_rows), use_container_width=True, hide_index=True)
 
-    # 4 Best-Fit Line Graphs (Training + Testing Actual vs. Predicted)
-    st.markdown("#### 📈 Linear Regression Best-Fit Line Graphs (Training & Testing: Actual vs. Predicted)")
+    # 4 Interactive Linear Regression Graphs (X = Measured Value, Y = Needed Amount)
+    st.markdown("#### 📈 Linear Regression Graphs (Click Legend Items to Show Test Samples & Best-Fit Line)")
+    st.caption(
+        "By default only **Training Samples** are shown. Click **Test Samples** or **Best-Fit Line** in each graph's legend to display them."
+    )
+
+    x_sensor_map = {
+        "irrigation_liters": ("M", "Measured Soil Moisture M (%)"),
+        "fertilizer_N_g": ("N", "Measured Soil Nitrogen N (mg/kg)"),
+        "fertilizer_P_g": ("P", "Measured Soil Phosphorus P (mg/kg)"),
+        "fertilizer_K_g": ("K", "Measured Soil Potassium K (mg/kg)"),
+    }
+    y_amount_map = {
+        "irrigation_liters": "Needed Water (L/m²)",
+        "fertilizer_N_g": "Needed Nitrogen (g/m²)",
+        "fertilizer_P_g": "Needed Phosphorus (g/m²)",
+        "fertilizer_K_g": "Needed Potassium (g/m²)",
+    }
+
     target_keys = list(target_labels.keys())
 
-    y_train_pred_all = artifacts["lr_model"].predict(train_df[feature_cols])
-    y_train_pred_df = pd.DataFrame(y_train_pred_all, columns=target_cols, index=train_df.index)
-
-    y_test_pred_all = artifacts["lr_model"].predict(test_df[feature_cols])
+    y_test_pred_all = np.maximum(0.0, artifacts["lr_model"].predict(test_df[feature_cols]))
     y_test_pred_df = pd.DataFrame(y_test_pred_all, columns=target_cols, index=test_df.index)
 
     for row_idx in range(0, len(target_keys), 2):
         g_col1, g_col2 = st.columns(2)
         for col_widget, t_key in zip([g_col1, g_col2], target_keys[row_idx : row_idx + 2]):
-            y_train_actual = train_df[t_key].astype(float).values
-            y_train_pred = y_train_pred_df[t_key].astype(float).values
+            x_col, x_label = x_sensor_map[t_key]
+            y_label = y_amount_map[t_key]
 
-            y_actual = test_df[t_key].astype(float).values
-            y_pred = y_test_pred_df[t_key].astype(float).values
+            x_train_val = train_df[x_col].astype(float).values
+            y_train_needed = train_df[t_key].astype(float).values
+
+            x_test_val = test_df[x_col].astype(float).values
+            y_test_pred = y_test_pred_df[t_key].astype(float).values
             r2_pct = artifacts["lr_metrics"]["per_target"][t_key]["R2"] * 100
 
-            slope, intercept = np.polyfit(y_actual, y_pred, 1)
-            x_min = min(y_train_actual.min(), y_actual.min())
-            x_max = max(y_train_actual.max(), y_actual.max())
+            slope, intercept = np.polyfit(x_test_val, y_test_pred, 1)
+            x_min = min(x_train_val.min(), x_test_val.min())
+            x_max = max(x_train_val.max(), x_test_val.max())
             x_line = np.linspace(x_min, x_max, 100)
             y_line = slope * x_line + intercept
 
             fig_lr = go.Figure()
             fig_lr.add_trace(
                 go.Scatter(
-                    x=y_train_actual,
-                    y=y_train_pred,
+                    x=x_train_val,
+                    y=y_train_needed,
                     mode="markers",
                     name="Training Samples",
-                    marker=dict(color="#16a34a", size=5, opacity=0.45),
+                    marker=dict(color="#16a34a", size=6, opacity=0.55),
+                    visible=True,
                 )
             )
             fig_lr.add_trace(
                 go.Scatter(
-                    x=y_actual,
-                    y=y_pred,
+                    x=x_test_val,
+                    y=y_test_pred,
                     mode="markers",
                     name="Test Samples",
                     marker=dict(color="#2563eb", size=6, opacity=0.75),
+                    visible="legendonly",
                 )
             )
             fig_lr.add_trace(
@@ -896,15 +890,16 @@ elif page == "🧪 Full Dataset Benchmarks":
                     mode="lines",
                     name=f"Best-Fit Line (y={slope:.2f}x+{intercept:.2f})",
                     line=dict(color="#dc2626", width=2.5),
+                    visible="legendonly",
                 )
             )
             fig_lr.update_layout(
                 title=f"{target_labels[t_key]} — R² = {r2_pct:.2f}%",
-                xaxis_title="Actual Value",
-                yaxis_title="Predicted Value",
-                height=340,
+                xaxis_title=x_label,
+                yaxis_title=y_label,
+                height=350,
                 margin=dict(l=20, r=20, t=45, b=20),
-                legend=dict(orientation="h", yanchor="bottom", y=-0.35, xanchor="center", x=0.5),
+                legend=dict(orientation="h", yanchor="bottom", y=-0.38, xanchor="center", x=0.5),
             )
             col_widget.plotly_chart(fig_lr, use_container_width=True)
 
