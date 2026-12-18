@@ -49,7 +49,7 @@ Translate the technical ML pipeline outputs below into a clear, practical, and e
         try:
             client = genai.Client(api_key=resolved_key)
             response = client.models.generate_content(
-                model="gemini-2.5-flash",
+                model="gemini-3.5-flash-lite",
                 contents=prompt,
             )
             return response.text, "Gemini LLM (Live API)"
