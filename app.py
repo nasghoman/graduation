@@ -405,7 +405,6 @@ def compute_dt_benchmark_metrics(artifacts, test_df, feature_cols):
     recall = dt_metrics.get("recall")
     f1 = dt_metrics.get("f1") or dt_metrics.get("f1_score")
 
-    # Attempt direct computation from test_df if any metric is missing
     if any(v is None for v in (precision, recall, f1)):
         label_candidates = [
             "recommendation",
@@ -881,12 +880,59 @@ elif page == "🧪 Full Dataset Benchmarks":
         )
     st.dataframe(pd.DataFrame(lr_rows), use_container_width=True, hide_index=True)
 
+    # 4 Best-Fit Line Graphs (Actual vs. Predicted on test_data.csv)
+    st.markdown("#### 📈 Linear Regression Best-Fit Line Graphs (Actual vs. Predicted)")
+    target_keys = list(target_labels.keys())
+    y_test_pred_all = artifacts["lr_model"].predict(test_df[feature_cols])
+    y_test_pred_df = pd.DataFrame(y_test_pred_all, columns=target_cols, index=test_df.index)
+
+    for row_idx in range(0, len(target_keys), 2):
+        g_col1, g_col2 = st.columns(2)
+        for col_widget, t_key in zip([g_col1, g_col2], target_keys[row_idx : row_idx + 2]):
+            y_actual = test_df[t_key].astype(float).values
+            y_pred = y_test_pred_df[t_key].astype(float).values
+            r2_pct = artifacts["lr_metrics"]["per_target"][t_key]["R2"] * 100
+
+            # Best-fit regression line (slope * x + intercept)
+            slope, intercept = np.polyfit(y_actual, y_pred, 1)
+            x_line = np.linspace(y_actual.min(), y_actual.max(), 100)
+            y_line = slope * x_line + intercept
+
+            fig_lr = go.Figure()
+            fig_lr.add_trace(
+                go.Scatter(
+                    x=y_actual,
+                    y=y_pred,
+                    mode="markers",
+                    name="Test Samples",
+                    marker=dict(color="#2563eb", size=6, opacity=0.65),
+                )
+            )
+            fig_lr.add_trace(
+                go.Scatter(
+                    x=x_line,
+                    y=y_line,
+                    mode="lines",
+                    name=f"Best-Fit Line (y={slope:.2f}x+{intercept:.2f})",
+                    line=dict(color="#dc2626", width=2.5),
+                )
+            )
+            fig_lr.update_layout(
+                title=f"{target_labels[t_key]} — R² = {r2_pct:.2f}%",
+                xaxis_title="Actual Value",
+                yaxis_title="Predicted Value",
+                height=320,
+                margin=dict(l=20, r=20, t=45, b=20),
+                legend=dict(orientation="h", yanchor="bottom", y=-0.32, xanchor="center", x=0.5),
+            )
+            col_widget.plotly_chart(fig_lr, use_container_width=True)
+
     st.divider()
 
     # ------------------------------------------
     # STAGE 4 BENCHMARK: DECISION TREE
     # ------------------------------------------
-    st.subheader("3. Stage 4 Evaluation: Decision Tree (Classification Tests & Sample Path)")
+    st.subheader("3. Stage 4 Evaluation: Decision Tree (Classification Tests)")
 
     st.markdown(
         f"**Total Classification Accuracy:** **`{overall_dt_acc_pct:.2f}%`**"
@@ -952,18 +998,3 @@ elif page == "🧪 Full Dataset Benchmarks":
             }
         )
     st.dataframe(pd.DataFrame(dt_rows), use_container_width=True, hide_index=True)
-
-    st.markdown("**Sample Decision Tree Path (Last Row of `test_data.csv`):**")
-    sample_row = test_df.iloc[-1]
-    sample_sensor = {c: float(sample_row[c]) for c in SENSOR_COLS}
-    for c in SENSOR_COLS:
-        sample_sensor[f"{c}_EMA"] = float(sample_row[f"{c}_EMA"])
-    sample_pred = predict_sequential_pipeline(artifacts, sample_sensor, feature_cols)
-    tree_fig_bench, bench_steps = render_decision_tree_visual(
-        artifacts["dt_classifier"],
-        artifacts["dt_feature_cols"],
-        sample_sensor,
-        sample_pred,
-    )
-    st.pyplot(tree_fig_bench, use_container_width=True)
-    plt.close(tree_fig_bench)
