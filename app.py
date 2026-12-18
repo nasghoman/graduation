@@ -853,7 +853,8 @@ elif page == "🧪 Full Dataset Benchmarks":
             y_train_needed = train_df[t_key].astype(float).values
 
             x_test_val = test_df[x_col].astype(float).values
-            y_test_pred = y_test_pred_df[t_key].astype(float).values
+            y_test_actual = test_df[t_key].astype(float).values  # Real ground-truth values for blue dots
+            y_test_pred = y_test_pred_df[t_key].astype(float).values  # Predictions for red best-fit line
             r2_pct = artifacts["lr_metrics"]["per_target"][t_key]["R2"] * 100
 
             slope, intercept = np.polyfit(x_test_val, y_test_pred, 1)
@@ -876,7 +877,7 @@ elif page == "🧪 Full Dataset Benchmarks":
             fig_lr.add_trace(
                 go.Scatter(
                     x=x_test_val,
-                    y=y_test_pred,
+                    y=y_test_actual,
                     mode="markers",
                     name="Test Samples",
                     marker=dict(color="#2563eb", size=6, opacity=0.75),
