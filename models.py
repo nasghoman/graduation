@@ -2,7 +2,15 @@ import pandas as pd
 import numpy as np
 from sklearn.linear_model import LinearRegression
 from sklearn.tree import DecisionTreeClassifier, export_text
-from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score, accuracy_score
+from sklearn.metrics import (
+    mean_squared_error,
+    mean_absolute_error,
+    r2_score,
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+)
 from preprocessing import SENSOR_COLS, TARGET_COLS
 
 
@@ -93,6 +101,18 @@ def train_and_evaluate(
     dt_policy_preds = dt_classifier.predict(X_test_dt)
 
     dt_accuracy = round(float(accuracy_score(y_test_policy, dt_policy_preds)), 4)
+    dt_precision = round(
+        float(precision_score(y_test_policy, dt_policy_preds, average="weighted", zero_division=0)),
+        4,
+    )
+    dt_recall = round(
+        float(recall_score(y_test_policy, dt_policy_preds, average="weighted", zero_division=0)),
+        4,
+    )
+    dt_f1 = round(
+        float(f1_score(y_test_policy, dt_policy_preds, average="weighted", zero_division=0)),
+        4,
+    )
     tree_rules = export_text(dt_classifier, feature_names=dt_feature_cols)
 
     return {
@@ -106,6 +126,9 @@ def train_and_evaluate(
         },
         "dt_metrics": {
             "accuracy": dt_accuracy,
+            "precision": dt_precision,
+            "recall": dt_recall,
+            "f1": dt_f1,
             "tree_rules": tree_rules,
         },
     }
