@@ -709,7 +709,6 @@ if page == "Pipeline Demo":
 
     if st.session_state.step1_done and not is_scanning_live:
         raw_df = st.session_state.sensor_buffer.copy()
-        # Compute Q1, Q3, and IQR bounds from the CURRENT table (not training_data.csv)
         current_iqr_bounds = fit_iqr_bounds(raw_df, SENSOR_COLS)
         clean_df = apply_iqr_filter(raw_df, current_iqr_bounds)
         removed_count = len(raw_df) - len(clean_df)
@@ -856,13 +855,14 @@ if page == "Pipeline Demo":
 
     if st.session_state.step5_done and not is_scanning_live:
         with st.spinner("Preparing recommendation..."):
-            advice_text, _ = generate_farmer_advice(
+            advice_text, advice_source = generate_farmer_advice(
                 sensor_readings=st.session_state.final_sensor_dict,
                 pipeline_result=st.session_state.pipeline_pred,
                 api_key=gemini_api_key,
                 language=advice_lang,
             )
         st.success(advice_text)
+        st.caption(f"Source: {advice_source}")
 
     # Auto-refresh every 2 seconds while ESP32 is actively scanning
     if source_mode == "Live Firebase / ESP32" and is_scanning_live:
@@ -1075,64 +1075,10 @@ elif page == "Model Benchmarks":
 
     st.divider()
 
-    # 4. Overall Score & Comparison
-    st.subheader("4. Overall Score & System Comparison")
+    # 4. Overall Score
+    st.subheader("4. Overall Score")
 
     sc1, sc2, sc3 = st.columns(3)
     sc1.metric("Linear Regression (R²)", f"{overall_lr_r2_pct:.2f}%")
     sc2.metric("Decision Tree (Accuracy)", f"{overall_dt_acc_pct:.2f}%")
     sc3.metric("Total System Score", f"{total_system_pct:.2f}%")
-
-    comparison_df = pd.DataFrame(
-        [
-            {
-                "System": "Nasgh",
-                "Focus": "Soil NPK + pH/EC/T/M, exact water & NPK demand, 10-class policy & advisor",
-                "Inputs": "ESP32 Soil Sensors (N, P, K, pH, T, M, S)",
-                "Approach": "IQR + EMA → Linear Regression → Decision Tree → LLM",
-                "Oman Fit": "Tailored for high-pH & saline soil",
-                "Score": f"{total_system_pct:.2f}%",
-            },
-            {
-                "System": "Orbia Netafim (GrowSphere / NetBeat)",
-                "Focus": "Automated precision drip irrigation & fertigation control",
-                "Inputs": "Soil moisture, weather & field sensors",
-                "Approach": "Closed-loop controller & scheduling",
-                "Oman Fit": "Requires Netafim ecosystem",
-                "Score": "Field-specific",
-            },
-            {
-                "System": "CropX",
-                "Focus": "Irrigation scheduling & soil management",
-                "Inputs": "In-ground soil probes & weather forecasts",
-                "Approach": "Predictive analytics & alerts",
-                "Oman Fit": "Commercial subscription & probes",
-                "Score": "Field-specific",
-            },
-            {
-                "System": "Sentek (Drill & Drop)",
-                "Focus": "Multi-depth moisture, salinity & temperature profiling",
-                "Inputs": "Capacitance soil probes",
-                "Approach": "Sensor telemetry & root-zone tracking",
-                "Oman Fit": "Hardware focus; no NPK policy advisor",
-                "Score": "Sensor hardware",
-            },
-            {
-                "System": "Climate FieldView",
-                "Focus": "Equipment-linked field data & yield mapping",
-                "Inputs": "Machinery telemetry & harvest records",
-                "Approach": "Historical mapping & analytics",
-                "Oman Fit": "Best for large mechanized farms",
-                "Score": "Platform tool",
-            },
-            {
-                "System": "WiseYield",
-                "Focus": "Yield forecasting & disease checks from photos",
-                "Inputs": "Soil, weather & satellite imagery",
-                "Approach": "ML forecasting & Vision AI",
-                "Oman Fit": "Software-only SaaS; no custom hardware",
-                "Score": "223-crop library",
-            },
-        ]
-    )
-    st.dataframe(comparison_df, use_container_width=True, hide_index=True)
