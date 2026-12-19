@@ -243,7 +243,6 @@ def fetch_sensor_batch(endpoint_url: str) -> pd.DataFrame:
     if not records:
         raise ValueError("No valid sensor records found in endpoint response.")
 
-    # Sort by idx if present from ESP32
     raw_df = pd.DataFrame(records)
     if "idx" in raw_df.columns:
         raw_df = raw_df.sort_values("idx").reset_index(drop=True)
@@ -544,7 +543,12 @@ with st.sidebar:
     advice_lang = st.selectbox("Advice Language", options=["English", "Arabic"], index=0)
 
     st.divider()
-    if st.button("▶ Run All Stages", type="primary", use_container_width=True):
+    if st.button(
+        "▶ Run All Stages",
+        type="primary",
+        use_container_width=True,
+        disabled=st.session_state.get("sensor_buffer", pd.DataFrame()).empty,
+    ):
         for k in ["step1_done", "step2_done", "step3_done", "step4_done", "step5_done"]:
             st.session_state[k] = True
         st.rerun()
@@ -565,9 +569,8 @@ if "sim_counter" not in st.session_state:
     st.session_state.sim_counter = 10
 
 if "sensor_buffer" not in st.session_state:
-    st.session_state.sensor_buffer, st.session_state.scenario_name = generate_30_sensor_readings(
-        seed=st.session_state.sim_counter
-    )
+    st.session_state.sensor_buffer = pd.DataFrame(columns=["Reading #"] + SENSOR_COLS)
+    st.session_state.scenario_name = "Live Sensor Telemetry"
 
 
 # ==========================================
@@ -598,7 +601,8 @@ if page == "Pipeline Demo":
     col_src, col_act1, col_act2 = st.columns([2.2, 1, 1])
     source_mode = col_src.selectbox(
         "Source",
-        options=["Simulated Stream (30 Readings)", "Live Firebase / ESP32"],
+        options=["Live Firebase / ESP32", "Simulated Stream (30 Readings)"],
+        index=0,
         label_visibility="collapsed",
     )
 
@@ -646,10 +650,14 @@ if page == "Pipeline Demo":
             reset_step_states()
             st.rerun()
 
-        if col_act2.button("Add Glitches", use_container_width=True):
+        if col_act2.button(
+            "Add Glitches",
+            use_container_width=True,
+            disabled=st.session_state.sensor_buffer.empty,
+        ):
             buf = st.session_state.sensor_buffer.copy()
             rng_btn = np.random.default_rng()
-            num_g = int(rng_btn.integers(2, 7))
+            num_g = int(rng_btn.integers(2, min(7, len(buf) + 1)))
             rows = rng_btn.choice(range(len(buf)), size=num_g, replace=False)
             for r in rows:
                 col = str(rng_btn.choice(["T", "M", "S", "pH"]))
@@ -684,7 +692,12 @@ if page == "Pipeline Demo":
     # Stage 1: IQR
     c_h1, c_b1 = st.columns([4, 1.2])
     c_h1.subheader("1. Outlier Filter (IQR)")
-    if c_b1.button("Run IQR Filter", type="primary", use_container_width=True):
+    if c_b1.button(
+        "Run IQR Filter",
+        type="primary",
+        disabled=st.session_state.sensor_buffer.empty,
+        use_container_width=True,
+    ):
         st.session_state.step1_done = True
 
     if st.session_state.step1_done:
