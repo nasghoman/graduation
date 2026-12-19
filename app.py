@@ -1,3 +1,4 @@
+import time
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -16,6 +17,9 @@ from preprocessing import (
 )
 from models import train_and_evaluate, predict_sequential_pipeline
 from llm_advisor import generate_farmer_advice
+
+# Firebase Default URL (no trailing slash)
+DEFAULT_FIREBASE_BASE = "https://graduation-d7fb6-default-rtdb.firebaseio.com"
 
 # Page Configuration
 st.set_page_config(
@@ -211,6 +215,16 @@ def generate_30_sensor_readings(seed: int = 10) -> tuple[pd.DataFrame, str]:
     return df, scenario_name
 
 
+def fetch_firebase_status(base_url: str) -> dict:
+    try:
+        r = requests.get(f"{base_url.rstrip('/')}/nasgh/status.json", timeout=5)
+        r.raise_for_status()
+        data = r.json()
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
 def fetch_sensor_batch(endpoint_url: str) -> pd.DataFrame:
     response = requests.get(endpoint_url, timeout=6)
     response.raise_for_status()
@@ -229,7 +243,12 @@ def fetch_sensor_batch(endpoint_url: str) -> pd.DataFrame:
     if not records:
         raise ValueError("No valid sensor records found in endpoint response.")
 
-    df = pd.DataFrame(records)[SENSOR_COLS].astype(float).tail(30).reset_index(drop=True)
+    # Sort by idx if present from ESP32
+    raw_df = pd.DataFrame(records)
+    if "idx" in raw_df.columns:
+        raw_df = raw_df.sort_values("idx").reset_index(drop=True)
+
+    df = raw_df[SENSOR_COLS].astype(float).tail(30).reset_index(drop=True)
     df.insert(0, "Reading #", range(1, len(df) + 1))
     return df
 
@@ -583,23 +602,41 @@ if page == "Pipeline Demo":
         label_visibility="collapsed",
     )
 
+    is_scanning_live = False
+
     if source_mode == "Live Firebase / ESP32":
         c_url, c_fetch = st.columns([4, 1])
-        sensor_url = c_url.text_input(
-            "Endpoint URL",
-            value="https://your-project-id-default-rtdb.firebaseio.com/sensor_batch.json",
+        firebase_base = c_url.text_input(
+            "Firebase Base URL",
+            value=DEFAULT_FIREBASE_BASE,
             label_visibility="collapsed",
-        )
-        if c_fetch.button("Pull Batch", use_container_width=True):
+        ).rstrip("/")
+
+        status = fetch_firebase_status(firebase_base)
+        is_scanning_live = bool(status.get("scanning", False))
+        progress = int(status.get("progress", 0))
+        total = int(status.get("total", 30)) or 30
+        ts = status.get("timestamp", "—")
+
+        pct = min(progress / total, 1.0)
+        if is_scanning_live:
+            st.info(f"Live scan in progress: **{progress}/{total}** samples (Last update: `{ts}`)")
+        else:
+            st.success(f"Ready — last cycle: **{progress}/{total}** samples (`{ts}`)")
+        st.progress(pct, text=f"{progress} / {total} samples")
+
+        if c_fetch.button("Pull Batch", use_container_width=True) or is_scanning_live:
             try:
-                batch_df = fetch_sensor_batch(sensor_url)
+                batch_df = fetch_sensor_batch(f"{firebase_base}/sensor_batch.json")
                 st.session_state.sensor_buffer = batch_df
-                st.session_state.scenario_name = "Live Sensor Telemetry"
+                st.session_state.scenario_name = f"Live Sensor Telemetry ({len(batch_df)}/30)"
                 st.session_state.sim_counter += 1
-                reset_step_states()
-                st.rerun()
+                if not is_scanning_live:
+                    reset_step_states()
+                    st.rerun()
             except Exception as e:
-                st.error(f"Could not fetch data: {e}")
+                if not is_scanning_live:
+                    st.error(f"Could not fetch data: {e}")
     else:
         if col_act1.button("New Batch", use_container_width=True):
             st.session_state.sim_counter += 1
@@ -804,6 +841,11 @@ if page == "Pipeline Demo":
                 language=advice_lang,
             )
         st.success(advice_text)
+
+    # Auto-refresh every 2 seconds while ESP32 is actively scanning
+    if source_mode == "Live Firebase / ESP32" and is_scanning_live:
+        time.sleep(2)
+        st.rerun()
 
 
 # ==========================================
