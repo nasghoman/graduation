@@ -623,6 +623,9 @@ if page == "Pipeline Demo":
         total = int(status.get("total", 30)) or 30
         ts = status.get("timestamp", "—")
 
+        if is_scanning_live:
+            reset_step_states()
+
         pct = min(progress / total, 1.0)
         if is_scanning_live:
             st.info(f"Live scan in progress: **{progress}/{total}** samples (Last update: `{ts}`)")
@@ -704,7 +707,7 @@ if page == "Pipeline Demo":
     if is_scanning_live:
         st.caption("Waiting for the current 30-sample cycle to finish before running IQR...")
 
-    if st.session_state.step1_done:
+    if st.session_state.step1_done and not is_scanning_live:
         raw_df = st.session_state.sensor_buffer.copy()
         # Compute Q1, Q3, and IQR bounds from the CURRENT table (not training_data.csv)
         current_iqr_bounds = fit_iqr_bounds(raw_df, SENSOR_COLS)
@@ -752,12 +755,12 @@ if page == "Pipeline Demo":
     if c_b2.button(
         "Run EMA",
         type="primary",
-        disabled=not st.session_state.step1_done,
+        disabled=not st.session_state.step1_done or is_scanning_live,
         use_container_width=True,
     ):
         st.session_state.step2_done = True
 
-    if st.session_state.step2_done:
+    if st.session_state.step2_done and not is_scanning_live:
         clean_df = st.session_state.clean_buffer
         ema_df = add_ema_features(clean_df, SENSOR_COLS, span=ema_span)
         st.session_state.ema_buffer = ema_df
@@ -784,12 +787,12 @@ if page == "Pipeline Demo":
     if c_b3.button(
         "Calculate Demand",
         type="primary",
-        disabled=not st.session_state.step2_done,
+        disabled=not st.session_state.step2_done or is_scanning_live,
         use_container_width=True,
     ):
         st.session_state.step3_done = True
 
-    if st.session_state.step3_done:
+    if st.session_state.step3_done and not is_scanning_live:
         latest_row = st.session_state.latest_ema_row
         sensor_dict = {c: float(latest_row[c]) for c in SENSOR_COLS}
         for c in SENSOR_COLS:
@@ -813,12 +816,12 @@ if page == "Pipeline Demo":
     if c_b4.button(
         "Find Policy",
         type="primary",
-        disabled=not st.session_state.step3_done,
+        disabled=not st.session_state.step3_done or is_scanning_live,
         use_container_width=True,
     ):
         st.session_state.step4_done = True
 
-    if st.session_state.step4_done:
+    if st.session_state.step4_done and not is_scanning_live:
         pred = st.session_state.pipeline_pred
         s_in = st.session_state.final_sensor_dict
 
@@ -846,12 +849,12 @@ if page == "Pipeline Demo":
     if c_b5.button(
         "Generate Advice",
         type="primary",
-        disabled=not st.session_state.step4_done,
+        disabled=not st.session_state.step4_done or is_scanning_live,
         use_container_width=True,
     ):
         st.session_state.step5_done = True
 
-    if st.session_state.step5_done:
+    if st.session_state.step5_done and not is_scanning_live:
         with st.spinner("Preparing recommendation..."):
             advice_text, _ = generate_farmer_advice(
                 sensor_readings=st.session_state.final_sensor_dict,
