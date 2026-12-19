@@ -27,6 +27,15 @@ An AI and machine learning system tailored for Omani agricultural conditions, an
 
 ---
 
+## 📡 ESP32 & Firebase RTDB Integration
+
+- **Status endpoint:** `/nasgh/status.json` (tracks active scan state, progress `0–30`, total count, and timestamp).
+- **Batch endpoint:** `/sensor_batch.json` (stores the 30-reading soil telemetry buffer uploaded by the ESP32).
+- **Node/legacy endpoint:** `/nasgh/1.json` (single-node telemetry reference).
+- **Scan behavior:** While a live scan is active, `app.py` resets step states, locks stage execution until the batch completes, and auto-refreshes every 2 seconds.
+
+---
+
 ## 🖥️ Streamlit App Highlights (`app.py`)
 
 - **Pipeline Demo:** Live Firebase / ESP32 batch polling (with scan-status lock and auto-refresh), simulated 30-reading stream + glitch injector, editable batch table, **CSV batch export**, step-by-step execution (`IQR` → `EMA` → `Linear Regression` → `Decision Tree` → `Advisor`), and interactive Decision Tree path visualization.
@@ -38,10 +47,14 @@ An AI and machine learning system tailored for Omani agricultural conditions, an
 
 ```text
 graduation/
+├── .devcontainer/         # Dev Container configuration
+├── rag_docs/              # Local reference documents for RAG
+├── __pycache__/           # Cached Python bytecode (recommend ignoring in Git)
 ├── training_data.csv      # Training dataset (550 readings)
 ├── test_data.csv          # Independent test dataset (150 readings)
 ├── preprocessing.py       # IQR bounds/filtering, EMA features, dataset prep
 ├── models.py              # Linear Regression & Decision Tree training/inference
+├── rag_engine.py          # Local retrieval over rag_docs/
 ├── llm_advisor.py         # Farmer advice generator (English / Arabic)
 ├── app.py                 # Interactive Streamlit dashboard & benchmarks
 ├── requirements.txt       # Python dependencies
