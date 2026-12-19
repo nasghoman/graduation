@@ -1,15 +1,3 @@
-That `SyntaxError` is still the exact same broken f-string in `llm_advisor.py`:
-
-```python
-        rag_context = "\n\n".join(
-            f"}]\n{hit['text']}" for hit in rag_hits
-        )
-
-```
-
-Replace `llm_advisor.py` with the fixed file below (`f"}]\n{hit['text']}"`), commit/push to GitHub, and reboot the app in Streamlit Cloud.
-
-```python
 import numpy as np
 import requests
 from rag_engine import LocalRAG
@@ -209,5 +197,3 @@ Write a short, direct advisory as ONE clean, flowing paragraph of plain text (3â
         _build_fallback_advice(sensor_readings, pipeline_result, grade_name, bag_grams, language),
         f"Offline Advisor (Fallback: {last_err})",
     )
-
-```
