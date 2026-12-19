@@ -92,7 +92,8 @@ def generate_farmer_advice(
     """
     Translates ML pipeline outputs into practical, farmer-friendly advice using
     commercial NPK market grades (e.g., 20-20-20, 12-12-36) and local RAG docs
-    via Gemini API, with an offline fallback if no API key is provided or the request fails.
+    via Gemini API (clean paragraph text), with an offline 3-bullet fallback if
+    no API key is provided or the request fails.
     """
     n_g = float(pipeline_result.get("fertilizer_N_g", 0.0))
     p_g = float(pipeline_result.get("fertilizer_P_g", 0.0))
@@ -110,7 +111,7 @@ def generate_farmer_advice(
     rag_hits = _rag.retrieve(rag_query, top_k=3)
     if rag_hits:
         rag_context = "\n\n".join(
-            f"[Source: {hit['source']}]\n{hit['text']}" for hit in rag_hits
+            f"}]\n{hit['text']}" for hit in rag_hits
         )
         sources_list = ", ".join(sorted({hit["source"] for hit in rag_hits}))
     else:
@@ -147,10 +148,11 @@ Given the following soil sensor readings and ML outputs:
 Reference Knowledge Base (use these local guidelines first; do not contradict them):
 {rag_context}
 
-Write a short, direct advisory with exactly three bullet points:
-1. Immediate Action (state the exact water in L/m² and the exact grams of the commercial {grade_name} bag to dissolve—never ask the farmer to weigh raw N, P, or K separately).
-2. Why This Choice (briefly explain using pH, salinity, or temperature, grounded in the reference knowledge base where relevant).
-3. Best Timing (morning/evening drip irrigation advice for Omani climate).
+Write a short, direct advisory as ONE clean, flowing paragraph of plain text (3–4 sentences).
+- State the exact water in L/m² and the exact grams of the commercial {grade_name} bag to dissolve per m² (never ask the farmer to weigh raw N, P, or K separately).
+- Briefly explain why based on pH, salinity, or temperature, grounded in the reference knowledge base where relevant.
+- Briefly mention the best time to run drip irrigation in Oman.
+- Do NOT use bullet points, numbered lists, headings, bold labels, or phrases like "Immediate Action", "Why This Choice", or "Best Timing".
 """.strip()
 
     try:
