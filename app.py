@@ -543,11 +543,12 @@ with st.sidebar:
     advice_lang = st.selectbox("Advice Language", options=["English", "Arabic"], index=0)
 
     st.divider()
+    is_scanning_sidebar = bool(fetch_firebase_status(DEFAULT_FIREBASE_BASE).get("scanning", False))
     if st.button(
         "▶ Run All Stages",
         type="primary",
         use_container_width=True,
-        disabled=st.session_state.get("sensor_buffer", pd.DataFrame()).empty,
+        disabled=st.session_state.get("sensor_buffer", pd.DataFrame()).empty or is_scanning_sidebar,
     ):
         for k in ["step1_done", "step2_done", "step3_done", "step4_done", "step5_done"]:
             st.session_state[k] = True
@@ -557,7 +558,7 @@ with st.sidebar:
         reset_step_states()
         st.rerun()
 
-train_df, test_df, feature_cols, target_cols, stats, artifacts, iqr_bounds = load_pipeline(
+train_df, test_df, feature_cols, target_cols, stats, artifacts, _ = load_pipeline(
     ema_span
 )
 
@@ -695,14 +696,19 @@ if page == "Pipeline Demo":
     if c_b1.button(
         "Run IQR Filter",
         type="primary",
-        disabled=st.session_state.sensor_buffer.empty,
+        disabled=st.session_state.sensor_buffer.empty or is_scanning_live,
         use_container_width=True,
     ):
         st.session_state.step1_done = True
 
+    if is_scanning_live:
+        st.caption("Waiting for the current 30-sample cycle to finish before running IQR...")
+
     if st.session_state.step1_done:
         raw_df = st.session_state.sensor_buffer.copy()
-        clean_df = apply_iqr_filter(raw_df, iqr_bounds)
+        # Compute Q1, Q3, and IQR bounds from the CURRENT table (not training_data.csv)
+        current_iqr_bounds = fit_iqr_bounds(raw_df, SENSOR_COLS)
+        clean_df = apply_iqr_filter(raw_df, current_iqr_bounds)
         removed_count = len(raw_df) - len(clean_df)
         st.session_state.clean_buffer = clean_df
 
@@ -716,7 +722,7 @@ if page == "Pipeline Demo":
         )
         c3.metric("Valid Readings", f"{len(clean_df)}")
 
-        _, styled_iqr_table = inspect_iqr_anomalies(raw_df, iqr_bounds)
+        _, styled_iqr_table = inspect_iqr_anomalies(raw_df, current_iqr_bounds)
         iqr_col_config = {
             col: st.column_config.NumberColumn(SENSOR_DISPLAY_LABELS[col], format="%.2f")
             for col in SENSOR_COLS
