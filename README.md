@@ -1,40 +1,49 @@
-# 🌱 مشروع نسغ (Nasgh) — نظام الري والتسميد الذكي
+# 🌱 Nasgh — Smart Irrigation & Fertigation System
 
-نظام ذكاء اصطناعي وتعلم آلة مخصص للبيئة الزراعية في سلطنة عُمان، يعتمد على تحليل قراءات مستشعرات التربة الفورية لتقديم توصيات دقيقة حول كميات مياه الري والأسمدة المطلوبة.
-
----
-
-## ⚙️ بنية خط المعالجة والتنبؤ (Data & ML Pipeline)
-
-1. **تنظيف البيانات (`IQR` - Interquartile Range):**
-   اكتشاف وحذف القراءات الشاذة الناتجة عن تشويش أو أعطال المستشعرات الميدانية.
-2. **تنعيم القراءات (`EMA` - Exponential Moving Average):**
-   تقليل الضوضاء واستخراج الاتجاه الزمني المستقر لقراءات التربة.
-3. **نماذج التنبؤ (`Linear Regression` & `Decision Tree`):**
-   تدريب ومقارنة النموذجين للتنبؤ بأربعة مخرجات رئيسية بناءً على 7 مدخلات من التربة.
+An AI and machine learning system tailored for Omani agricultural conditions, analyzing real-time soil telemetry to estimate irrigation water and fertilizer requirements and generate actionable field advice.
 
 ---
 
-## 📊 المدخلات والمخرجات
+## ⚙️ Data & ML Pipeline
 
-* **المدخلات (7 مستشعرات):**
-  * العناصر الغذائية: النيتروجين (`N`)، الفوسفور (`P`)، البوتاسيوم (`K`) بوحدة `mg/kg`.
-  * خصائص التربة: درجة الحموضة (`pH`)، درجة الحرارة (`T °C`)، الرطوبة (`M %`)، والملوحة (`S dS/m`).
-* **المخرجات (4 توصيات):**
-  * كمية مياه الري المطلوبة (`irrigation_liters`).
-  * كميات الأسمدة المطلوبة (`fertilizer_N_g`, `fertilizer_P_g`, `fertilizer_K_g`).
+1. **Outlier Filtering (`IQR` — Interquartile Range):** Detects and removes anomalous readings caused by sensor noise or field glitches (supports dynamic batch inspection in `app.py`).
+2. **Signal Smoothing (`EMA` — Exponential Moving Average):** Reduces high-frequency noise and extracts stable temporal trends across configurable window spans.
+3. **Demand & Policy Models (`Linear Regression` & `Decision Tree`):**
+   - **Linear Regression:** Predicts continuous water and nutrient demand (`irrigation_liters`, `fertilizer_N_g`, `fertilizer_P_g`, `fertilizer_K_g`).
+   - **Decision Tree:** Classifies the agronomic policy from smoothed soil state and predicted demand.
+4. **Field Advisor (`LLM / RAG`):** Generates farmer-facing guidance in English or Arabic using the pipeline output (external API usage is restricted to the LLM layer).
 
 ---
 
-## 📁 هيكلة المشروع
+## 📊 Inputs & Outputs
+
+- **Inputs (7 Soil Sensors):**
+  - Nutrients: Nitrogen (`N`), Phosphorus (`P`), Potassium (`K`) in `mg/kg`
+  - Soil properties: Acidity (`pH`), Temperature (`T`, `°C`), Moisture (`M`, `%`), Salinity (`S`, `dS/m`)
+- **Outputs (4 Demand Targets + Policy):**
+  - Irrigation water demand: `irrigation_liters` (`L/m²`)
+  - Fertilizer demand: `fertilizer_N_g`, `fertilizer_P_g`, `fertilizer_K_g` (`g/m²`)
+  - Policy & advice: Decision Tree recommendation + English/Arabic field guidance
+
+---
+
+## 🖥️ Streamlit App Highlights (`app.py`)
+
+- **Pipeline Demo:** Live Firebase / ESP32 batch polling (with scan-status lock and auto-refresh), simulated 30-reading stream + glitch injector, editable batch table, **CSV batch export**, step-by-step execution (`IQR` → `EMA` → `Linear Regression` → `Decision Tree` → `Advisor`), and interactive Decision Tree path visualization.
+- **Model Benchmarks:** Interactive `EMA` chart, per-target `Linear Regression` metrics (`R²`, `MAE`, `MSE`) + R² bar chart + scatter/best-fit plots, `Decision Tree` metrics (`Accuracy`, weighted `Precision`, `Recall`, `F1`), dataset/pipeline specs table, and **Section 4: Overall Score** (`Linear Regression R²`, `Decision Tree Accuracy`, `Weighted F1-Score`, and `Total System Score`).
+
+---
+
+## 📁 Project Structure
 
 ```text
 graduation/
-├── training_data.csv      # بيانات التدريب (550 قراءة)
-├── test_data.csv          # بيانات الاختبار المستقلة (150 قراءة)
-├── preprocessing.py       # خوارزميات IQR و EMA
-├── models.py              # تدريب وتقييم Linear Regression و Decision Tree
-├── app.py                 # واجهة الويب التفاعلية (Streamlit)
-├── requirements.txt       # المكتبات البرمجية المطلوبة
-├── .gitignore             # الملفات المستبعدة من Git
-└── README.md              # التوثيق التعريفي للمشروع
+├── training_data.csv      # Training dataset (550 readings)
+├── test_data.csv          # Independent test dataset (150 readings)
+├── preprocessing.py       # IQR bounds/filtering, EMA features, dataset prep
+├── models.py              # Linear Regression & Decision Tree training/inference
+├── llm_advisor.py         # Farmer advice generator (English / Arabic)
+├── app.py                 # Interactive Streamlit dashboard & benchmarks
+├── requirements.txt       # Python dependencies
+├── .gitignore             # Ignored files for Git
+└── README.md              # Project documentation
