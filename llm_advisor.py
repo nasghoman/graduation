@@ -93,7 +93,7 @@ def generate_farmer_advice(
     Translates ML pipeline outputs into practical, farmer-friendly advice using
     commercial NPK market grades (e.g., 20-20-20, 12-12-36) and local RAG docs
     via Gemini API (clean paragraph text), with an offline 3-bullet fallback if
-    no API key is provided or the request fails.
+    no API key is provided or all requests fail.
     """
     n_g = float(pipeline_result.get("fertilizer_N_g", 0.0))
     p_g = float(pipeline_result.get("fertilizer_P_g", 0.0))
@@ -111,7 +111,7 @@ def generate_farmer_advice(
     rag_hits = _rag.retrieve(rag_query, top_k=3)
     if rag_hits:
         rag_context = "\n\n".join(
-            f"[Source: {hit['source']}]\n{hit['text']}" for hit in rag_hits
+            f"}]\n{hit['text']}" for hit in rag_hits
         )
         sources_list = ", ".join(sorted({hit["source"] for hit in rag_hits}))
     else:
@@ -155,20 +155,45 @@ Write a short, direct advisory as ONE clean, flowing paragraph of plain text (3â
 - Do NOT use bullet points, numbered lists, headings, bold labels, or phrases like "Immediate Action", "Why This Choice", or "Best Timing".
 """.strip()
 
-    try:
-        url = (
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"gemini-2.0-flash:generateContent?key={api_key.strip()}"
-        )
-        payload = {"contents": [{"parts": [{"text": prompt}]}]}
-        resp = requests.post(url, json=payload, timeout=15)
-        resp.raise_for_status()
-        data = resp.json()
-        text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-        badge = f"Gemini API + RAG ({sources_list})" if sources_list else "Gemini API"
-        return text, badge
-    except Exception:
-        return (
-            _build_fallback_advice(sensor_readings, pipeline_result, grade_name, bag_grams, language),
-            "Offline Advisor (Fallback)",
-        )
+    candidate_models = [
+        "gemini-3.8-flash",
+        "gemini-flash-latest",
+        "gemini-flash-lite-latest",
+        "gemini-3.5-flash",
+    ]
+
+    last_err = ""
+    for model_name in candidate_models:
+        try:
+            url = (
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{model_name}:generateContent?key={api_key.strip()}"
+            )
+            payload = {"contents": [{"parts": [{"text": prompt}]}]}
+            resp = requests.post(url, json=payload, timeout=15)
+            resp.raise_for_status()
+            data = resp.json()
+            parts = data["candidates"][0]["content"]["parts"]
+            text = " ".join(
+                p.get("text", "").strip()
+                for p in parts
+                if isinstance(p, dict) and p.get("text") and not p.get("thought")
+            ).strip()
+            if not text:
+                text = parts[-1].get("text", "").strip()
+            badge = (
+                f"{model_name} + RAG ({sources_list})"
+                if sources_list
+                else model_name
+            )
+            return text, badge
+        except Exception as e:
+            if hasattr(e, "response") and e.response is not None:
+                last_err = f"{model_name} -> HTTP {e.response.status_code}: {e.response.text[:180]}"
+            else:
+                last_err = f"{model_name} -> {e}"
+
+    return (
+        _build_fallback_advice(sensor_readings, pipeline_result, grade_name, bag_grams, language),
+        f"Offline Advisor (Fallback: {last_err})",
+    )
