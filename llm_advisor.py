@@ -111,7 +111,7 @@ def generate_farmer_advice(
     rag_hits = _rag.retrieve(rag_query, top_k=3)
     if rag_hits:
         rag_context = "\n\n".join(
-            f"}]\n{hit['text']}" for hit in rag_hits
+            f"[Source: {hit['source']}]\n{hit['text']}" for hit in rag_hits
         )
         sources_list = ", ".join(sorted({hit["source"] for hit in rag_hits}))
     else:
