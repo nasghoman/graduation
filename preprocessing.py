@@ -56,8 +56,8 @@ def prepare_datasets(train_path: str = 'training_data.csv', test_path: str = 'te
     الدالة الرئيسية التي تربط خط المعالجة بالكامل لبيانات التدريب والاختبار:
     1. قراءة الملفات
     2. تنظيف القيم الشاذة بـ IQR
-    3. إضافة ميزات EMA
-    4. تحديد قائمة المدخلات (7 ميزات EMA فقط) والمخرجات (Targets)
+    3. إضافة أعمدة EMA للمرجع والعرض
+    4. تحديد قائمة المدخلات (7 ميزات نظيفة بعد IQR) والمخرجات (Targets)
     """
     train_raw = pd.read_csv(train_path)
     test_raw = pd.read_csv(test_path)
@@ -67,12 +67,12 @@ def prepare_datasets(train_path: str = 'training_data.csv', test_path: str = 'te
     train_clean = apply_iqr_filter(train_raw, iqr_bounds)
     test_clean = apply_iqr_filter(test_raw, iqr_bounds)
 
-    # 2. حساب EMA لكل من التدريب والاختبار
+    # 2. حساب EMA لكل من التدريب والاختبار (للعرض والمقارنة فقط)
     train_processed = add_ema_features(train_clean, SENSOR_COLS, span=span)
     test_processed = add_ema_features(test_clean, SENSOR_COLS, span=span)
 
-    # الميزات النهائية: 7 قيم EMA المنعمة فقط
-    feature_cols = [f'{col}_EMA' for col in SENSOR_COLS]
+    # الميزات النهائية: 7 قراءات نظيفة (تُغذّى في البث المباشر بآخر قيم EMA)
+    feature_cols = list(SENSOR_COLS)
 
     stats = {
         'train_before': len(train_raw),
