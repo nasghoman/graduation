@@ -137,7 +137,7 @@ SENSOR_DISPLAY_LABELS = {
 
 
 @st.cache_resource
-def load_pipeline(ema_span: int, _version: int = 2):
+def load_pipeline(ema_span: int, _version: int = 3):
     train_raw = pd.read_csv("training_data.csv")
     iqr_bounds = fit_iqr_bounds(train_raw, SENSOR_COLS)
     train_df, test_df, feature_cols, target_cols, stats = prepare_datasets(
@@ -580,7 +580,6 @@ if "sensor_buffer" not in st.session_state:
 if page == "Pipeline Demo":
     st.title("Nasgh Soil Analysis")
 
-    # Compact status pills
     pills = [
         ("1. IQR Filter", st.session_state.step1_done),
         ("2. EMA Smoothing", st.session_state.step2_done),
@@ -596,7 +595,6 @@ if page == "Pipeline Demo":
     )
     st.markdown(f'<div class="progress-row">{pills_html}</div>', unsafe_allow_html=True)
 
-    # Stage 0: Sensor Batch
     st.subheader(f"Sensor Batch · {st.session_state.scenario_name}")
 
     col_src, col_act1, col_act2 = st.columns([2.2, 1, 1])
@@ -778,7 +776,6 @@ if page == "Pipeline Demo":
         )
         st.dataframe(ema_summary, use_container_width=True, hide_index=True)
 
-        # EMA chart for the current cleaned batch right under the summary table
         sensor_to_plot = st.selectbox(
             "Batch EMA Chart Sensor",
             options=SENSOR_COLS,
@@ -907,7 +904,6 @@ if page == "Pipeline Demo":
         st.success(advice_text)
         st.caption(f"Source: {advice_source}")
 
-    # Auto-refresh every 2 seconds while ESP32 is actively scanning
     if source_mode == "Live Firebase / ESP32" and is_scanning_live:
         time.sleep(2)
         st.rerun()
