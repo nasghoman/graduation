@@ -57,7 +57,7 @@ def prepare_datasets(train_path: str = 'training_data.csv', test_path: str = 'te
     1. قراءة الملفات
     2. تنظيف القيم الشاذة بـ IQR
     3. إضافة ميزات EMA
-    4. تحديد قائمة المدخلات (Features) والمخرجات (Targets)
+    4. تحديد قائمة المدخلات (7 ميزات EMA فقط) والمخرجات (Targets)
     """
     train_raw = pd.read_csv(train_path)
     test_raw = pd.read_csv(test_path)
@@ -71,9 +71,8 @@ def prepare_datasets(train_path: str = 'training_data.csv', test_path: str = 'te
     train_processed = add_ema_features(train_clean, SENSOR_COLS, span=span)
     test_processed = add_ema_features(test_clean, SENSOR_COLS, span=span)
 
-    # الميزات النهائية: القراءات الأصلية النظيفة + قيم EMA المنعمة
-    ema_cols = [f'{col}_EMA' for col in SENSOR_COLS]
-    feature_cols = SENSOR_COLS + ema_cols
+    # الميزات النهائية: 7 قيم EMA المنعمة فقط
+    feature_cols = [f'{col}_EMA' for col in SENSOR_COLS]
 
     stats = {
         'train_before': len(train_raw),
@@ -91,7 +90,7 @@ if __name__ == "__main__":
     train_df, test_df, features, targets, info = prepare_datasets()
     print(f"التدريب: {info['train_before']} صف -> بعد IQR: {info['train_after']} صف")
     print(f"الاختبار: {info['test_before']} صف -> بعد IQR: {info['test_after']} صف")
-    print(f"عدد الميزات الجاهزة للنماذج: {len(features)} ميزة")
+    print(f"عدد الميزات الجاهزة للنماذج: {len(features)} ميزة ({features})")
     print("\nأول 3 صفوف بعد إضافة EMA:")
     cols_to_show = ['T', 'T_EMA', 'M', 'M_EMA', 'irrigation_liters']
     if 'timestamp' in train_df.columns:
