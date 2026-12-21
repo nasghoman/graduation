@@ -778,6 +778,49 @@ if page == "Pipeline Demo":
         )
         st.dataframe(ema_summary, use_container_width=True, hide_index=True)
 
+        # EMA chart for the current cleaned batch right under the summary table
+        sensor_to_plot = st.selectbox(
+            "Batch EMA Chart Sensor",
+            options=SENSOR_COLS,
+            index=4,
+            key="pipeline_ema_sensor",
+        )
+        x_axis_batch = (
+            ema_df["Reading #"]
+            if "Reading #" in ema_df.columns
+            else ema_df.index + 1
+        )
+        fig_ema = go.Figure()
+        fig_ema.add_trace(
+            go.Scatter(
+                x=x_axis_batch,
+                y=ema_df[sensor_to_plot],
+                mode="lines+markers",
+                name=f"Clean ({SENSOR_DISPLAY_LABELS[sensor_to_plot]})",
+                line=dict(color="#94a3b8", width=1.5),
+                marker=dict(size=5),
+            )
+        )
+        fig_ema.add_trace(
+            go.Scatter(
+                x=x_axis_batch,
+                y=ema_df[f"{sensor_to_plot}_EMA"],
+                mode="lines+markers",
+                name=f"EMA ({sensor_to_plot}_EMA)",
+                line=dict(color="#2d6a4f", width=3),
+                marker=dict(size=4),
+            )
+        )
+        fig_ema.update_layout(
+            plot_bgcolor="#ffffff",
+            paper_bgcolor="#ffffff",
+            xaxis_title="Reading #",
+            yaxis_title=SENSOR_DISPLAY_LABELS[sensor_to_plot],
+            height=300,
+            margin=dict(l=20, r=20, t=20, b=20),
+        )
+        st.plotly_chart(fig_ema, use_container_width=True)
+
     st.divider()
 
     # Stage 3: Linear Regression
@@ -881,51 +924,8 @@ elif page == "Model Benchmarks":
     overall_dt_acc_pct = dt_bench["accuracy"] * 100
     total_system_pct = (overall_lr_r2_pct + overall_dt_acc_pct) / 2.0
 
-    # 1. EMA Signal Smoothing
-    st.subheader("1. EMA Signal Smoothing")
-    sensor_to_plot = st.selectbox(
-        "Sensor",
-        options=SENSOR_COLS,
-        index=4,
-    )
-
-    x_axis = test_df["timestamp"] if "timestamp" in test_df.columns else test_df.index
-    x_title = "Timestamp" if "timestamp" in test_df.columns else "Sample Index"
-
-    fig = go.Figure()
-    fig.add_trace(
-        go.Scatter(
-            x=x_axis,
-            y=test_df[sensor_to_plot],
-            mode="lines+markers",
-            name=f"Clean ({SENSOR_DISPLAY_LABELS[sensor_to_plot]})",
-            line=dict(color="#94a3b8", width=1.5),
-            marker=dict(size=4),
-        )
-    )
-    fig.add_trace(
-        go.Scatter(
-            x=x_axis,
-            y=test_df[f"{sensor_to_plot}_EMA"],
-            mode="lines",
-            name=f"EMA ({sensor_to_plot}_EMA)",
-            line=dict(color="#2d6a4f", width=3),
-        )
-    )
-    fig.update_layout(
-        plot_bgcolor="#ffffff",
-        paper_bgcolor="#ffffff",
-        xaxis_title=x_title,
-        yaxis_title=SENSOR_DISPLAY_LABELS[sensor_to_plot],
-        height=340,
-        margin=dict(l=20, r=20, t=25, b=20),
-    )
-    st.plotly_chart(fig, use_container_width=True)
-
-    st.divider()
-
-    # 2. Linear Regression Evaluation
-    st.subheader("2. Linear Regression")
+    # 1. Linear Regression Evaluation
+    st.subheader("1. Linear Regression")
 
     target_labels = {
         "irrigation_liters": "Irrigation Water (L/m²)",
@@ -1040,8 +1040,8 @@ elif page == "Model Benchmarks":
 
     st.divider()
 
-    # 3. Decision Tree Evaluation
-    st.subheader("3. Decision Tree")
+    # 2. Decision Tree Evaluation
+    st.subheader("2. Decision Tree")
 
     dt_rows = [
         {
@@ -1078,8 +1078,8 @@ elif page == "Model Benchmarks":
 
     st.divider()
 
-    # 4. Overall Score
-    st.subheader("4. Overall Score")
+    # 3. Overall Score
+    st.subheader("3. Overall Score")
 
     sc1, sc2, sc3 = st.columns(3)
     sc1.metric("Linear Regression (R²)", f"{overall_lr_r2_pct:.2f}%")
