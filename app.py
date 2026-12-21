@@ -889,10 +889,13 @@ elif page == "Model Benchmarks":
         index=4,
     )
 
+    x_axis = test_df["timestamp"] if "timestamp" in test_df.columns else test_df.index
+    x_title = "Timestamp" if "timestamp" in test_df.columns else "Sample Index"
+
     fig = go.Figure()
     fig.add_trace(
         go.Scatter(
-            x=test_df["timestamp"],
+            x=x_axis,
             y=test_df[sensor_to_plot],
             mode="lines+markers",
             name=f"Clean ({SENSOR_DISPLAY_LABELS[sensor_to_plot]})",
@@ -902,7 +905,7 @@ elif page == "Model Benchmarks":
     )
     fig.add_trace(
         go.Scatter(
-            x=test_df["timestamp"],
+            x=x_axis,
             y=test_df[f"{sensor_to_plot}_EMA"],
             mode="lines",
             name=f"EMA ({sensor_to_plot}_EMA)",
@@ -912,7 +915,7 @@ elif page == "Model Benchmarks":
     fig.update_layout(
         plot_bgcolor="#ffffff",
         paper_bgcolor="#ffffff",
-        xaxis_title="Timestamp",
+        xaxis_title=x_title,
         yaxis_title=SENSOR_DISPLAY_LABELS[sensor_to_plot],
         height=340,
         margin=dict(l=20, r=20, t=25, b=20),
