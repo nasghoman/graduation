@@ -833,7 +833,7 @@ if page == "Pipeline Demo":
 
     if st.session_state.step3_done and not is_scanning_live:
         latest_row = st.session_state.latest_ema_row
-        sensor_dict = {c: float(latest_row[c]) for c in SENSOR_COLS}
+        sensor_dict = {c: float(latest_row[f"{c}_EMA"]) for c in SENSOR_COLS}
         for c in SENSOR_COLS:
             sensor_dict[f"{c}_EMA"] = float(latest_row[f"{c}_EMA"])
 
