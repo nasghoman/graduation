@@ -64,7 +64,7 @@ def train_and_evaluate(
     X_test = test_df[feature_cols]
     y_test_qty = test_df[target_cols]
 
-    # Stage 1: Linear Regression (Quantitative Calculation)
+    # Stage 1: Linear Regression (Quantitative Calculation on EMA features)
     lr_model = LinearRegression()
     lr_model.fit(X_train, y_train_qty)
 
@@ -141,9 +141,11 @@ def predict_sequential_pipeline(pipeline_artifacts: dict, sensor_readings: dict,
 
     row = {}
     for col in SENSOR_COLS:
-        val = float(sensor_readings[col])
-        row[col] = val
-        row[f"{col}_EMA"] = float(sensor_readings.get(f"{col}_EMA", val))
+        ema_key = f"{col}_EMA"
+        raw_val = float(sensor_readings[col])
+        ema_val = float(sensor_readings.get(ema_key, raw_val))
+        row[col] = raw_val
+        row[ema_key] = ema_val
 
     input_lr = pd.DataFrame([row])[feature_cols]
     quantities = np.maximum(0.0, lr_model.predict(input_lr)[0])
@@ -153,10 +155,10 @@ def predict_sequential_pipeline(pipeline_artifacts: dict, sensor_readings: dict,
     input_dt = pd.DataFrame(
         [
             {
-                "pH": float(sensor_readings["pH"]),
-                "S": float(sensor_readings["S"]),
-                "T": float(sensor_readings["T"]),
-                "M": float(sensor_readings["M"]),
+                "pH": float(sensor_readings.get("pH_EMA", sensor_readings["pH"])),
+                "S": float(sensor_readings.get("S_EMA", sensor_readings["S"])),
+                "T": float(sensor_readings.get("T_EMA", sensor_readings["T"])),
+                "M": float(sensor_readings.get("M_EMA", sensor_readings["M"])),
                 "pred_irrigation_L": irr_l,
                 "pred_N_g": n_g,
                 "pred_P_g": p_g,
