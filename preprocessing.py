@@ -36,8 +36,8 @@ def apply_iqr_filter(df: pd.DataFrame, bounds: dict) -> pd.DataFrame:
 
 def add_ema_features(df: pd.DataFrame, columns: list = SENSOR_COLS, span: int = 5) -> pd.DataFrame:
     """
-    ترتيب البيانات زمنياً وحساب المتوسط المتحرك الأسي (EMA) لكل مستشعر
-    لتنعيم الضوضاء واستخراج الاتجاه العام لقراءات التربة.
+    ترتيب البيانات زمنياً (إن وُجد عمود timestamp) وحساب المتوسط المتحرك الأسي (EMA)
+    لكل مستشعر لتنعيم الضوضاء واستخراج الاتجاه العام لقراءات التربة.
     """
     df = df.copy()
     if 'timestamp' in df.columns:
@@ -93,4 +93,7 @@ if __name__ == "__main__":
     print(f"الاختبار: {info['test_before']} صف -> بعد IQR: {info['test_after']} صف")
     print(f"عدد الميزات الجاهزة للنماذج: {len(features)} ميزة")
     print("\nأول 3 صفوف بعد إضافة EMA:")
-    print(train_df[['timestamp', 'T', 'T_EMA', 'M', 'M_EMA', 'irrigation_liters']].head(3))
+    cols_to_show = ['T', 'T_EMA', 'M', 'M_EMA', 'irrigation_liters']
+    if 'timestamp' in train_df.columns:
+        cols_to_show = ['timestamp'] + cols_to_show
+    print(train_df[cols_to_show].head(3))
