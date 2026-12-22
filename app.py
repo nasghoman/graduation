@@ -21,6 +21,10 @@ from llm_advisor import generate_farmer_advice
 # Firebase Default URL (no trailing slash)
 DEFAULT_FIREBASE_BASE = "https://graduation-d7fb6-default-rtdb.firebaseio.com"
 
+# Default farm coordinates (Al Suwaiq / Al Musannah, Oman)
+DEFAULT_WEATHER_LAT = 23.83
+DEFAULT_WEATHER_LON = 57.44
+
 # Page Configuration
 st.set_page_config(
     page_title="Nasgh",
@@ -147,6 +151,29 @@ def load_pipeline(ema_span: int, _version: int = 4):
     )
     artifacts = train_and_evaluate(train_df, test_df, feature_cols, target_cols)
     return train_df, test_df, feature_cols, target_cols, stats, artifacts, iqr_bounds
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def fetch_weather_context(lat: float = DEFAULT_WEATHER_LAT, lon: float = DEFAULT_WEATHER_LON) -> dict:
+    try:
+        url = (
+            "https://api.open-meteo.com/v1/forecast"
+            f"?latitude={lat}&longitude={lon}"
+            "&current=temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m"
+        )
+        r = requests.get(url, timeout=5)
+        r.raise_for_status()
+        cur = r.json().get("current", {})
+        if not isinstance(cur, dict):
+            return {}
+        return {
+            "air_temp_c": cur.get("temperature_2m"),
+            "humidity_pct": cur.get("relative_humidity_2m"),
+            "rain_mm": cur.get("precipitation"),
+            "wind_kmh": cur.get("wind_speed_10m"),
+        }
+    except Exception:
+        return {}
 
 
 def generate_30_sensor_readings(seed: int = 10) -> tuple[pd.DataFrame, str]:
@@ -541,6 +568,7 @@ with st.sidebar:
         "Gemini API Key", type="password", placeholder="Optional"
     )
     advice_lang = st.selectbox("Advice Language", options=["English", "Arabic"], index=0)
+    use_weather_ctx = st.checkbox("Include Weather Context (Advisory)", value=True)
 
     st.divider()
     is_scanning_sidebar = bool(fetch_firebase_status(DEFAULT_FIREBASE_BASE).get("scanning", False))
@@ -894,14 +922,22 @@ if page == "Pipeline Demo":
         st.session_state.step5_done = True
 
     if st.session_state.step5_done and not is_scanning_live:
+        weather_ctx = fetch_weather_context() if use_weather_ctx else None
         with st.spinner("Preparing recommendation..."):
             advice_text, advice_source = generate_farmer_advice(
                 sensor_readings=st.session_state.final_sensor_dict,
                 pipeline_result=st.session_state.pipeline_pred,
                 api_key=gemini_api_key,
                 language=advice_lang,
+                weather_context=weather_ctx,
             )
         st.success(advice_text)
+        if weather_ctx:
+            st.caption(
+                f"Weather context (Open-Meteo): Air {weather_ctx.get('air_temp_c')}°C, "
+                f"RH {weather_ctx.get('humidity_pct')}%, Rain {weather_ctx.get('rain_mm')} mm, "
+                f"Wind {weather_ctx.get('wind_kmh')} km/h"
+            )
         st.caption(f"Source: {advice_source}")
 
     if source_mode == "Live Firebase / ESP32" and is_scanning_live:
@@ -960,7 +996,12 @@ elif page == "Model Benchmarks":
     target_keys = list(target_labels.keys())
     y_test_pred_all = np.maximum(0.0, artifacts["lr_model"].predict(test_df[feature_cols]))
     y_test_pred_df = pd.DataFrame(y_test_pred_all, columns=target_cols, index=test_df.index)
-    lr_step = artifacts["lr_model"].named_steps["linearregression"]
+
+    lr_obj = artifacts["lr_model"]
+    if hasattr(lr_obj, "named_steps"):
+        lr_step = lr_obj.named_steps.get("linearregression", lr_obj)
+    else:
+        lr_step = lr_obj
     lr_coefs = lr_step.coef_
 
     for row_idx in range(0, len(target_keys), 2):
