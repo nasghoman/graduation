@@ -40,18 +40,63 @@ def match_market_fertilizer(n_g: float, p_g: float, k_g: float) -> tuple[str, fl
     return f"NPK {best_name}", grams_to_dissolve
 
 
+def _format_weather_context(weather_context: dict | None) -> str:
+    if not weather_context:
+        return "No external weather API data provided."
+    parts = []
+    if weather_context.get("air_temp_c") is not None:
+        parts.append(f"Air Temp={weather_context['air_temp_c']}°C")
+    if weather_context.get("humidity_pct") is not None:
+        parts.append(f"Humidity={weather_context['humidity_pct']}%")
+    if weather_context.get("rain_mm") is not None:
+        parts.append(f"Precipitation={weather_context['rain_mm']} mm")
+    if weather_context.get("wind_kmh") is not None:
+        parts.append(f"Wind={weather_context['wind_kmh']} km/h")
+    return ", ".join(parts) if parts else "No external weather API data provided."
+
+
+def _build_weather_note(weather_context: dict | None, language: str) -> str:
+    if not weather_context:
+        return ""
+    rain_mm = float(weather_context.get("rain_mm") or 0.0)
+    wind_kmh = float(weather_context.get("wind_kmh") or 0.0)
+    air_temp = weather_context.get("air_temp_c")
+
+    if rain_mm >= 2.0:
+        return (
+            f"تنبيه جوي: هطول مسجل ({rain_mm} ملم)، راجع جدول الري قبل الضخ."
+            if language == "Arabic"
+            else f"Weather note: {rain_mm} mm rain detected; verify schedule before pumping."
+        )
+    if air_temp is not None and float(air_temp) >= 40.0:
+        return (
+            f"تنبيه جوي: حرارة الهواء مرتفعة ({air_temp}°C)، راقب التبخر."
+            if language == "Arabic"
+            else f"Weather note: high air temperature ({air_temp}°C); watch evaporation."
+        )
+    if wind_kmh >= 25.0:
+        return (
+            f"تنبيه جوي: رياح نشطة ({wind_kmh} كم/س)، تجنب الرش الورقي."
+            if language == "Arabic"
+            else f"Weather note: breezy ({wind_kmh} km/h); avoid foliar spray."
+        )
+    return ""
+
+
 def _build_fallback_advice(
     sensor_readings: dict,
     pipeline_result: dict,
     grade_name: str,
     bag_grams: float,
     language: str,
+    weather_context: dict | None = None,
 ) -> str:
     water = float(pipeline_result.get("irrigation_liters", 0.0))
     policy = str(pipeline_result.get("final_recommendation", ""))
     ph = float(sensor_readings.get("pH", 7.0))
     ec = float(sensor_readings.get("S", 1.5))
     temp = float(sensor_readings.get("T", 30.0))
+    weather_note = _build_weather_note(weather_context, language)
 
     if language == "Arabic":
         fert_line = (
@@ -59,7 +104,7 @@ def _build_fallback_advice(
             if bag_grams > 0
             else "بدون إضافة سماد في هذه الدفعة (ري بالماء فقط)"
         )
-        return (
+        base = (
             f"🌱 **توصية نسغ لمزرعتك:**\n\n"
             f"- **الإجراء الفوري:** أضف **{water:.2f} لتر/م²** من مياه الري عبر شبكة التنقيط، {fert_line}. "
             f"(السياسة المقترحة: {policy})\n"
@@ -67,13 +112,14 @@ def _build_fallback_advice(
             f"تحدد هذا التوازن لضمان امتصاص الجذور بأمان دون زيادة ملوحة التربة.\n"
             f"- **أفضل وقت للتنفيذ:** شغّل نظام الري في الصباح الباكر قبل شروق الشمس أو بعد الغروب لتقليل التبخر ورفع كفاءة الامتصاص."
         )
+        return f"{base}\n- **الطقس:** {weather_note}" if weather_note else base
 
     fert_line = (
         f"dissolving **{bag_grams} g of commercial {grade_name}** water-soluble fertilizer per m²"
         if bag_grams > 0
         else "with plain water only (no fertilizer needed in this cycle)"
     )
-    return (
+    base = (
         f"🌱 **Nasgh Advisory for Your Farm:**\n\n"
         f"- **Immediate Action:** Apply **{water:.2f} L/m²** of irrigation water through your drip system, {fert_line}. "
         f"(Policy: {policy})\n"
@@ -81,6 +127,7 @@ def _build_fallback_advice(
         f"matching your tank mix to a standard market grade keeps feeding practical while protecting the root zone from salt buildup.\n"
         f"- **Best Timing:** Run your drip irrigation early in the morning before sunrise or just after sunset to minimize evaporation under Omani heat."
     )
+    return f"{base}\n- **Weather:** {weather_note}" if weather_note else base
 
 
 def generate_farmer_advice(
@@ -88,6 +135,7 @@ def generate_farmer_advice(
     pipeline_result: dict,
     api_key: str = "",
     language: str = "English",
+    weather_context: dict | None = None,
 ) -> tuple[str, str]:
     """
     Translates ML pipeline outputs into practical, farmer-friendly advice using
@@ -118,9 +166,18 @@ def generate_farmer_advice(
         rag_context = "No matching local reference documents found."
         sources_list = ""
 
+    weather_line = _format_weather_context(weather_context)
+
     if not api_key or not api_key.strip():
         return (
-            _build_fallback_advice(sensor_readings, pipeline_result, grade_name, bag_grams, language),
+            _build_fallback_advice(
+                sensor_readings,
+                pipeline_result,
+                grade_name,
+                bag_grams,
+                language,
+                weather_context=weather_context,
+            ),
             "Offline Advisor",
         )
 
@@ -144,6 +201,7 @@ Given the following soil sensor readings and ML outputs:
 - Exact Bag Weight to Dissolve per m²: {bag_grams} g/m²
 - Raw Predicted Nutrients (for reference only, DO NOT tell the farmer to weigh pure elements): N={n_g:.2f} g, P={p_g:.2f} g, K={k_g:.2f} g
 - Decision Tree Policy: {policy}
+- Advisory Weather Context (do NOT change L/m² or bag grams; use only as timing/evaporation/rain note): {weather_line}
 
 Reference Knowledge Base (use these local guidelines first; do not contradict them):
 {rag_context}
@@ -151,7 +209,7 @@ Reference Knowledge Base (use these local guidelines first; do not contradict th
 Write a short, direct advisory as ONE clean, flowing paragraph of plain text (3–4 sentences).
 - State the exact water in L/m² and the exact grams of the commercial {grade_name} bag to dissolve per m² (never ask the farmer to weigh raw N, P, or K separately).
 - Briefly explain why based on pH, salinity, or temperature, grounded in the reference knowledge base where relevant.
-- Briefly mention the best time to run drip irrigation in Oman.
+- Briefly mention the best time to run drip irrigation in Oman, accounting for weather context if present.
 - Do NOT use bullet points, numbered lists, headings, bold labels, or phrases like "Immediate Action", "Why This Choice", or "Best Timing".
 """.strip()
 
@@ -181,10 +239,11 @@ Write a short, direct advisory as ONE clean, flowing paragraph of plain text (3�
             ).strip()
             if not text:
                 text = parts[-1].get("text", "").strip()
+            weather_tag = " + Weather" if weather_context else ""
             badge = (
-                f"{model_name} + RAG ({sources_list})"
+                f"{model_name} + RAG ({sources_list}){weather_tag}"
                 if sources_list
-                else model_name
+                else f"{model_name}{weather_tag}"
             )
             return text, badge
         except Exception as e:
@@ -194,6 +253,13 @@ Write a short, direct advisory as ONE clean, flowing paragraph of plain text (3�
                 last_err = f"{model_name} -> {e}"
 
     return (
-        _build_fallback_advice(sensor_readings, pipeline_result, grade_name, bag_grams, language),
+        _build_fallback_advice(
+            sensor_readings,
+            pipeline_result,
+            grade_name,
+            bag_grams,
+            language,
+            weather_context=weather_context,
+        ),
         f"Offline Advisor (Fallback: {last_err})",
     )
