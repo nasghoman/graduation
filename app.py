@@ -137,7 +137,7 @@ SENSOR_DISPLAY_LABELS = {
 
 
 @st.cache_resource
-def load_pipeline(ema_span: int, _version: int = 3):
+def load_pipeline(ema_span: int, _version: int = 4):
     train_raw = pd.read_csv("training_data.csv")
     iqr_bounds = fit_iqr_bounds(train_raw, SENSOR_COLS)
     train_df, test_df, feature_cols, target_cols, stats = prepare_datasets(
@@ -960,7 +960,8 @@ elif page == "Model Benchmarks":
     target_keys = list(target_labels.keys())
     y_test_pred_all = np.maximum(0.0, artifacts["lr_model"].predict(test_df[feature_cols]))
     y_test_pred_df = pd.DataFrame(y_test_pred_all, columns=target_cols, index=test_df.index)
-    lr_coefs = artifacts["lr_model"].coef_
+    lr_step = artifacts["lr_model"].named_steps["linearregression"]
+    lr_coefs = lr_step.coef_
 
     for row_idx in range(0, len(target_keys), 2):
         g_col1, g_col2 = st.columns(2)
@@ -1032,7 +1033,7 @@ elif page == "Model Benchmarks":
                 reverse=True,
             )[:3]
             weights_str = ", ".join([f"`{name}`: {w:+.3f}" for name, w in weights])
-            col_widget.caption(f"Top weights (all {len(feature_cols)} features): {weights_str}")
+            col_widget.caption(f"Standardized top weights ({len(feature_cols)} features): {weights_str}")
 
     st.divider()
 
