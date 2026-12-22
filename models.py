@@ -1,5 +1,7 @@
 import pandas as pd
 import numpy as np
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 from sklearn.linear_model import LinearRegression
 from sklearn.tree import DecisionTreeClassifier, export_text
 from sklearn.metrics import (
@@ -64,8 +66,8 @@ def train_and_evaluate(
     X_test = test_df[feature_cols]
     y_test_qty = test_df[target_cols]
 
-    # Stage 1: Linear Regression (Quantitative Calculation on EMA features)
-    lr_model = LinearRegression()
+    # Stage 1: Standardized Linear Regression (Quantitative Calculation)
+    lr_model = make_pipeline(StandardScaler(), LinearRegression())
     lr_model.fit(X_train, y_train_qty)
 
     train_lr_preds = np.maximum(0.0, lr_model.predict(X_train))
